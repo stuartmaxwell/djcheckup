@@ -14,15 +14,16 @@ from djcheckup.checks import (
 
 admin_check = PathCheck(
     check_id="admin_check",
+    depends_on="not_found_check",
     name="Is your Django admin site exposed at the default URL?",
-    path="/admin",
+    path="/admin/",
     success=False,
     severity=SeverityWeight.HIGH,
     success_message="""
 Your Django admin site is not exposed at the default URL. This reduces the risk of automated attacks.
 """,
     failure_message="""
-Your Django admin site is accessible at the default URL (`/admin`).
+Your Django admin site is accessible at the default URL (`/admin/`).
 
 Best practice is to restrict admin access to trusted IPs, use strong authentication, and change the admin URL to a
 non-default, unguessable value. Never expose the admin over HTTP; always use HTTPS.
@@ -217,14 +218,16 @@ Reference:
 
 login_check = PathCheck(
     check_id="login_check",
+    depends_on="not_found_check",
     name="Is your login page exposed at a default or guessable URL?",
-    path="/accounts/login",
+    path="/accounts/login/",
     success=False,
-    severity=SeverityWeight.MEDIUM,
+    severity=SeverityWeight.LOW,
     success_message="Login page is not exposed at the default URL. This reduces the risk of automated attacks.",
     failure_message="""
-Your login page is accessible at the default URL (`/accounts/login/`). Consider changing it to a non-default path and
-always require HTTPS for login forms. Use strong authentication and rate limiting to prevent brute-force attacks.
+Your login page is accessible at the default URL (`/accounts/login/`). If your site does not need a publicly
+discoverable login page, consider moving it to a non-default path or disabling it. If it is intentionally public,
+always require HTTPS and use strong authentication, MFA, and rate limiting to defend against brute-force attacks.
 """,
 )
 
@@ -328,12 +331,12 @@ Reference:
 
 
 all_checks = [
+    not_found_check,
     admin_check,
     csrf_check,
     csrf_httponly_check,
     csrf_samesite_check,
     csrf_secure_check,
-    not_found_check,
     debug_check,
     http_check,
     https_check,

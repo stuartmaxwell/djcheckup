@@ -15,7 +15,7 @@ url = "https://example.com"
 def mock_perfect_site(request: PreparedRequest) -> Response:
     """Return a mock response that mimics a perfect Django site."""
     request_url = urlsplit(request.url)
-    if request_url.path in ["/admin", "/a/b/c/d/e/f/g/h/i/j/xyz/", "/accounts/login"]:
+    if request_url.path in ["/admin/", "/a/b/c/d/e/f/g/h/i/j/xyz/", "/accounts/login/"]:
         return create_response(
             request,
             status_code=404,
@@ -150,3 +150,20 @@ def test_xframe_header_check_values(headers, expected):
     context = create_context(url=url, client=client, response=response)
 
     assert xframe_header_check.check(context) is expected
+
+
+def test_path_checks_skipped_on_soft_404():
+    """Test that admin_check, login_check, and debug_check are skipped when not_found_check fails."""
+
+    def soft_404_handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, content="Soft 404 page")
+
+    client = create_mock_client(soft_404_handler)
+    checker = SiteChecker(url=url, client=client)
+    results = checker.run_checks(all_checks)
+
+    by_id = {result.check_id: result for result in results.check_results}
+    assert by_id["not_found_check"].result == CheckResult.FAILURE
+    assert by_id["admin_check"].result == CheckResult.SKIPPED
+    assert by_id["login_check"].result == CheckResult.SKIPPED
+    assert by_id["debug_check"].result == CheckResult.SKIPPED
