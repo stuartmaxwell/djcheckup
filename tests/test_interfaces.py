@@ -20,7 +20,13 @@ url = "https://example.com"
 def mock_perfect_site(request: PreparedRequest) -> Response:
     """Return a mock response that mimics a perfect Django site."""
     request_url = urlsplit(request.url)
-    if request_url.path in ["/admin/", "/a/b/c/d/e/f/g/h/i/j/xyz/", "/accounts/login/"]:
+    if request_url.path in [
+        "/admin/",
+        "/a/b/c/d/e/f/g/h/i/j/xyz/",
+        "/accounts/login/",
+        "/.env",
+        "/.git/HEAD",
+    ]:
         return create_response(
             request,
             status_code=404,
@@ -35,8 +41,12 @@ def mock_perfect_site(request: PreparedRequest) -> Response:
         )
 
     headers = [
-        ("X-Frame-Options", "DENY"),
+        ("Content-Security-Policy", "default-src 'self'"),
+        ("Cross-Origin-Opener-Policy", "same-origin"),
+        ("Referrer-Policy", "same-origin"),
         ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
         ("Set-Cookie", "csrftoken=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
         ("Set-Cookie", "sessionid=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
     ]
