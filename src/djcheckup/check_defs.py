@@ -114,8 +114,8 @@ Reference:
 )
 
 
-debug_404_check = PathCheck(
-    check_id="debug_404_check",
+not_found_check = PathCheck(
+    check_id="not_found_check",
     name="Does your site return a 404 for non-existent pages?",
     path="/a/b/c/d/e/f/g/h/i/j/xyz/",
     status_code=404,
@@ -135,7 +135,7 @@ Reference:
 
 debug_check = ContentCheck(
     check_id="debug_check",
-    depends_on="debug_404_check",
+    depends_on="not_found_check",
     name="Is Django DEBUG mode disabled?",
     path="/a/b/c/d/e/f/g/h/i/j/xyz/",
     content="DEBUG = True",
@@ -323,7 +323,7 @@ all_checks = [
     csrf_httponly_check,
     csrf_samesite_check,
     csrf_secure_check,
-    debug_404_check,
+    not_found_check,
     debug_check,
     hsts_header_check,
     http_check,
