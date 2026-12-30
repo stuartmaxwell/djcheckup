@@ -5,6 +5,7 @@ target-version = "py311"
 select = ["ALL"]
 typing-extensions = false
 ignore = [
+    "COM812", # Conflicts with ruff formatter
     "CPY001", # Missing copyright notice at top of file
 ]
 
