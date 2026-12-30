@@ -35,6 +35,74 @@ Reference:
 )
 
 
+content_type_nosniff_check = HeaderCheck(
+    check_id="content_type_nosniff_check",
+    name="Is the X-Content-Type-Options header set to nosniff?",
+    header_name="X-Content-Type-Options",
+    header_value="nosniff",
+    success=True,
+    severity=SeverityWeight.MEDIUM,
+    success_message="X-Content-Type-Options header is set to nosniff, helping prevent MIME-sniffing attacks.",
+    failure_message="""
+Your site does not send `X-Content-Type-Options: nosniff`. Without it, browsers may guess (sniff) the content type
+of responses, which can enable cross-site scripting (XSS) attacks via uploaded or user-controlled content.
+
+Ensure Django's `SecurityMiddleware` is enabled and `SECURE_CONTENT_TYPE_NOSNIFF = True` (the default) is set in your
+Django settings, or configure the header in your web server.
+
+Reference:
+- [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-content-type-nosniff)
+- [MDN: X-Content-Type-Options](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/X-Content-Type-Options)
+""",
+)
+
+
+coop_header_check = HeaderCheck(
+    check_id="coop_header_check",
+    name="Is the Cross-Origin-Opener-Policy (COOP) header set?",
+    header_name="Cross-Origin-Opener-Policy",
+    allowed_values=("same-origin", "same-origin-allow-popups"),
+    success=True,
+    severity=SeverityWeight.LOW,
+    success_message=(
+        "Cross-Origin-Opener-Policy header is set to a safe value, helping isolate your site from cross-origin windows."
+    ),
+    failure_message="""
+Your site does not send a valid `Cross-Origin-Opener-Policy` header (`same-origin` or `same-origin-allow-popups`).
+Setting COOP helps isolate your browsing context from cross-origin popups and defends against XS-Leaks and Spectre-style
+attacks.
+
+Ensure Django's `SecurityMiddleware` is enabled and `SECURE_CROSS_ORIGIN_OPENER_POLICY` is set to `'same-origin'` (the
+default) or `'same-origin-allow-popups'` in your Django settings.
+
+Reference:
+- [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-cross-origin-opener-policy)
+- [MDN: Cross-Origin-Opener-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cross-Origin-Opener-Policy)
+""",
+)
+
+
+csp_header_check = HeaderCheck(
+    check_id="csp_header_check",
+    name="Is a Content-Security-Policy (CSP) header set?",
+    header_name="Content-Security-Policy",
+    success=True,
+    severity=SeverityWeight.MEDIUM,
+    success_message="Content-Security-Policy header is set, helping protect against XSS and content injection attacks.",
+    failure_message="""
+Your site does not send a `Content-Security-Policy` (CSP) header. A CSP restricts which scripts, styles, and resources
+browsers are allowed to load, providing strong defense-in-depth against cross-site scripting (XSS) and data injection.
+
+Configure CSP using Django 6.0's built-in `ContentSecurityPolicyMiddleware` (`SECURE_CSP`), the `django-csp` package
+for earlier Django versions, or your web server.
+
+Reference:
+- [Django Content Security Policy](https://docs.djangoproject.com/en/stable/ref/csp/)
+- [MDN: Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP)
+""",
+)
+
+
 csrf_check = CookieCheck(
     check_id="csrf_check",
     name="Is a CSRF cookie set?",
@@ -149,6 +217,92 @@ Reference:
 )
 
 
+debug_toolbar_check = ContentCheck(
+    check_id="debug_toolbar_check",
+    name="Is Django Debug Toolbar disabled?",
+    content='id="djDebug"',
+    success=False,
+    severity=SeverityWeight.CRITICAL,
+    success_message="Django Debug Toolbar was not detected on this page.",
+    failure_message="""
+Django Debug Toolbar appears to be active on this site (`id="djDebug"` was found in the response HTML). Leaving
+`django-debug-toolbar` enabled in production can expose SQL queries, settings, headers, and internal application
+details.
+
+Remove `debug_toolbar` from your production `INSTALLED_APPS` and `MIDDLEWARE`, or ensure it is only loaded when
+`DEBUG = True`.
+
+Reference:
+- [Django Debug Toolbar Installation](https://django-debug-toolbar.readthedocs.io/en/latest/installation.html)
+""",
+)
+
+
+dev_server_check = HeaderCheck(
+    check_id="dev_server_check",
+    name="Is your site running on Django's development server?",
+    header_name="Server",
+    contains="WSGIServer/",
+    success=False,
+    severity=SeverityWeight.CRITICAL,
+    success_message="Your site is not serving responses with Django's development server.",
+    failure_message="""
+Your site appears to be running Django's built-in development server (`Server` header contains `WSGIServer/`).
+`manage.py runserver` is not designed for production security, concurrency, or reliability.
+
+Deploy your application behind a production WSGI/ASGI server such as Gunicorn, uWSGI, Daphne, or Uvicorn.
+
+Reference:
+- [How to Deploy Django](https://docs.djangoproject.com/en/stable/howto/deployment/)
+""",
+)
+
+
+env_exposure_check = PathCheck(
+    check_id="env_exposure_check",
+    depends_on="not_found_check",
+    name="Is the .env file exposed?",
+    path="/.env",
+    success=False,
+    severity=SeverityWeight.CRITICAL,
+    success_message="No publicly accessible .env file was detected at the site root.",
+    failure_message="""
+A `.env` file appears to be publicly accessible at `/.env`. In Django projects, `.env` files commonly store
+`SECRET_KEY`, `DATABASE_URL`, and third-party API credentials.
+
+Configure your web server to serve only `STATIC_ROOT` and `MEDIA_ROOT` (never your project root `BASE_DIR`), block
+access to dotfiles (e.g. `location ~ /\\. { deny all; }` in Nginx), and inject secrets via environment variables rather
+than storing `.env` files in web-accessible directories. Rotate `SECRET_KEY` and any credentials contained in the
+exposed file immediately.
+
+Reference:
+- [Django Deployment Checklist: SECRET_KEY](https://docs.djangoproject.com/en/stable/howto/deployment/checklist/#secret-key)
+""",
+)
+
+
+git_exposure_check = ContentCheck(
+    check_id="git_exposure_check",
+    name="Is the .git directory exposed?",
+    path="/.git/HEAD",
+    content="ref: ",
+    success=False,
+    severity=SeverityWeight.CRITICAL,
+    success_message="No publicly accessible .git directory was detected at the site root.",
+    failure_message="""
+Your site's `.git` metadata appears to be publicly accessible at `/.git/HEAD`. Attackers can use an exposed `.git`
+directory to reconstruct your source code, `settings.py`, and commit history.
+
+Configure your web server to serve only `STATIC_ROOT` and `MEDIA_ROOT` (never your repository root), deny access to
+dotfiles, and exclude `.git` from deploy artifacts and Docker images (`.dockerignore`). If `.git` was exposed, treat
+any secrets in the repository or its history as compromised and rotate them immediately.
+
+Reference:
+- [Django Deployment Checklist](https://docs.djangoproject.com/en/stable/howto/deployment/checklist/)
+""",
+)
+
+
 hsts_header_check = HeaderCheck(
     check_id="hsts_header_check",
     depends_on="https_check",
@@ -224,6 +378,34 @@ login_check = PathCheck(
 Your login page is accessible at the default URL (`/accounts/login/`). If your site does not need a publicly
 discoverable login page, consider moving it to a non-default path or disabling it. If it is intentionally public,
 always require HTTPS and use strong authentication, MFA, and rate limiting to defend against brute-force attacks.
+""",
+)
+
+
+referrer_policy_check = HeaderCheck(
+    check_id="referrer_policy_check",
+    name="Is a safe Referrer-Policy header set?",
+    header_name="Referrer-Policy",
+    allowed_values=(
+        "no-referrer",
+        "same-origin",
+        "strict-origin",
+        "strict-origin-when-cross-origin",
+    ),
+    success=True,
+    severity=SeverityWeight.MEDIUM,
+    success_message="Referrer-Policy header is set to a safe policy, limiting URL information leaked to third parties.",
+    failure_message="""
+Your site does not send a safe `Referrer-Policy` header (`no-referrer`, `same-origin`, `strict-origin`, or
+`strict-origin-when-cross-origin`). Without a safe policy, sensitive paths or query parameters may be leaked in the
+`Referer` header when users navigate to external sites.
+
+Ensure Django's `SecurityMiddleware` is enabled and `SECURE_REFERRER_POLICY` is set to `'same-origin'` (the default)
+or `'strict-origin-when-cross-origin'` in your Django settings.
+
+Reference:
+- [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-referrer-policy)
+- [MDN: Referrer-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Referrer-Policy)
 """,
 )
 
@@ -325,15 +507,23 @@ Reference:
 all_checks = [
     not_found_check,
     admin_check,
+    content_type_nosniff_check,
+    coop_header_check,
+    csp_header_check,
     csrf_check,
     csrf_httponly_check,
     csrf_samesite_check,
     csrf_secure_check,
     debug_check,
+    debug_toolbar_check,
+    dev_server_check,
+    env_exposure_check,
+    git_exposure_check,
     http_check,
     https_check,
     hsts_header_check,
     login_check,
+    referrer_policy_check,
     sessionid_cookie_check,
     sessionid_httponly_check,
     sessionid_secure_check,

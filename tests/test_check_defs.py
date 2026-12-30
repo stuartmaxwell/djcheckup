@@ -5,7 +5,20 @@ from urllib.parse import urlsplit, urlunsplit
 import pytest
 from requests.models import PreparedRequest, Response
 
-from djcheckup.check_defs import all_checks, hsts_header_check, https_check, xframe_header_check
+from djcheckup.check_defs import (
+    all_checks,
+    content_type_nosniff_check,
+    coop_header_check,
+    csp_header_check,
+    debug_toolbar_check,
+    dev_server_check,
+    env_exposure_check,
+    git_exposure_check,
+    hsts_header_check,
+    https_check,
+    referrer_policy_check,
+    xframe_header_check,
+)
 from djcheckup.checks import CheckResult, SiteChecker, create_context
 from tests.http import create_mock_client, create_response
 
@@ -15,7 +28,13 @@ url = "https://example.com"
 def mock_perfect_site(request: PreparedRequest) -> Response:
     """Return a mock response that mimics a perfect Django site."""
     request_url = urlsplit(request.url)
-    if request_url.path in ["/admin/", "/a/b/c/d/e/f/g/h/i/j/xyz/", "/accounts/login/"]:
+    if request_url.path in [
+        "/admin/",
+        "/a/b/c/d/e/f/g/h/i/j/xyz/",
+        "/accounts/login/",
+        "/.env",
+        "/.git/HEAD",
+    ]:
         return create_response(
             request,
             status_code=404,
@@ -30,8 +49,12 @@ def mock_perfect_site(request: PreparedRequest) -> Response:
         )
 
     headers = [
-        ("X-Frame-Options", "DENY"),
+        ("Content-Security-Policy", "default-src 'self'"),
+        ("Cross-Origin-Opener-Policy", "same-origin"),
+        ("Referrer-Policy", "same-origin"),
         ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
         ("Set-Cookie", "csrftoken=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
         ("Set-Cookie", "sessionid=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
     ]
@@ -165,6 +188,8 @@ def test_path_checks_skipped_on_soft_404():
     by_id = {result.check_id: result for result in results.check_results}
     assert by_id["not_found_check"].result == CheckResult.FAILURE
     assert by_id["admin_check"].result == CheckResult.SKIPPED
+    assert by_id["env_exposure_check"].result == CheckResult.SKIPPED
+    assert by_id["git_exposure_check"].result == CheckResult.SUCCESS
     assert by_id["login_check"].result == CheckResult.SKIPPED
     assert by_id["debug_check"].result == CheckResult.SKIPPED
 
@@ -188,3 +213,187 @@ def test_missing_cookies_return_info_and_skip_attribute_checks():
     assert by_id["sessionid_httponly_check"].result == CheckResult.SKIPPED
     assert by_id["sessionid_samesite_check"].result == CheckResult.SKIPPED
     assert by_id["sessionid_secure_check"].result == CheckResult.SKIPPED
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"X-Content-Type-Options": "nosniff"}, True),
+        ({"X-Content-Type-Options": "NOSNIFF"}, True),
+        ({"X-Content-Type-Options": "sniff"}, False),
+        ({}, False),
+    ],
+)
+def test_content_type_nosniff_check(headers, expected):
+    """Test that content_type_nosniff_check requires X-Content-Type-Options: nosniff."""
+
+    def handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, headers=headers)
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert content_type_nosniff_check.check(context) is expected
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"Referrer-Policy": "no-referrer"}, True),
+        ({"Referrer-Policy": "same-origin"}, True),
+        ({"Referrer-Policy": "strict-origin"}, True),
+        ({"Referrer-Policy": "strict-origin-when-cross-origin"}, True),
+        ({"Referrer-Policy": "SAME-ORIGIN"}, True),
+        ({"Referrer-Policy": "unsafe-url"}, False),
+        ({"Referrer-Policy": "no-referrer-when-downgrade"}, False),
+        ({}, False),
+    ],
+)
+def test_referrer_policy_check(headers, expected):
+    """Test that referrer_policy_check accepts safe Referrer-Policy values and rejects unsafe ones."""
+
+    def handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, headers=headers)
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert referrer_policy_check.check(context) is expected
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"Cross-Origin-Opener-Policy": "same-origin"}, True),
+        ({"Cross-Origin-Opener-Policy": "same-origin-allow-popups"}, True),
+        ({"Cross-Origin-Opener-Policy": "SAME-ORIGIN"}, True),
+        ({"Cross-Origin-Opener-Policy": "unsafe-none"}, False),
+        ({}, False),
+    ],
+)
+def test_coop_header_check(headers, expected):
+    """Test that coop_header_check accepts safe COOP values and rejects unsafe-none or missing header."""
+
+    def handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, headers=headers)
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert coop_header_check.check(context) is expected
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"Content-Security-Policy": "default-src 'self'"}, True),
+        ({"Content-Security-Policy-Report-Only": "default-src 'self'"}, False),
+        ({}, False),
+    ],
+)
+def test_csp_header_check(headers, expected):
+    """Test that csp_header_check checks for an enforcing Content-Security-Policy header."""
+
+    def handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, headers=headers)
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert csp_header_check.check(context) is expected
+
+
+@pytest.mark.parametrize(
+    ("content", "expected_result"),
+    [
+        ("<html><body>Hello world</body></html>", CheckResult.SUCCESS),
+        ('<html><body><div id="djDebug">Toolbar</div></body></html>', CheckResult.FAILURE),
+    ],
+)
+def test_debug_toolbar_check(content, expected_result):
+    """Test that debug_toolbar_check fails when id='djDebug' is present in page HTML."""
+
+    def handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, content=content)
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert debug_toolbar_check.run(context, previous_results={}).result == expected_result
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected_result"),
+    [
+        ({}, CheckResult.SUCCESS),
+        ({"Server": "nginx/1.26.0"}, CheckResult.SUCCESS),
+        ({"Server": "WSGIServer/0.2 CPython/3.13.2"}, CheckResult.FAILURE),
+    ],
+)
+def test_dev_server_check(headers, expected_result):
+    """Test that dev_server_check fails when Server header indicates Django's runserver."""
+
+    def handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, headers=headers)
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert dev_server_check.run(context, previous_results={}).result == expected_result
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected_result"),
+    [
+        (404, CheckResult.SUCCESS),
+        (403, CheckResult.SUCCESS),
+        (200, CheckResult.FAILURE),
+    ],
+)
+def test_env_exposure_check(status_code, expected_result):
+    """Test that env_exposure_check fails when /.env returns a 2xx response."""
+
+    def handler(request: PreparedRequest) -> Response:
+        assert isinstance(request.url, str)
+        if urlsplit(request.url).path == "/.env":
+            return create_response(request, status_code=status_code, content="SECRET_KEY=unsafe")
+        return create_response(request, status_code=200, content="Home")
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+    previous_results = {
+        "not_found_check": SiteChecker(url=url, client=client).run_first_check(),
+    }
+
+    assert env_exposure_check.run(context, previous_results=previous_results).result == expected_result
+
+
+@pytest.mark.parametrize(
+    ("status_code", "content", "expected_result"),
+    [
+        (404, "Not found", CheckResult.SUCCESS),
+        (200, "<html>Soft 404</html>", CheckResult.SUCCESS),
+        (200, "ref: refs/heads/main\n", CheckResult.FAILURE),
+    ],
+)
+def test_git_exposure_check(status_code, content, expected_result):
+    """Test that git_exposure_check fails only when /.git/HEAD contains a git ref."""
+
+    def handler(request: PreparedRequest) -> Response:
+        assert isinstance(request.url, str)
+        if urlsplit(request.url).path == "/.git/HEAD":
+            return create_response(request, status_code=status_code, content=content)
+        return create_response(request, status_code=200, content="Home")
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert git_exposure_check.run(context, previous_results={}).result == expected_result
