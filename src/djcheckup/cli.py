@@ -20,6 +20,7 @@ _RESULT_EMOJI: dict[CheckResult, str] = {
     CheckResult.SUCCESS: "🟢 ",
     CheckResult.FAILURE: "🔴 ",
     CheckResult.SKIPPED: "🟡 ",
+    CheckResult.INFO: "🔵 ",
 }
 
 

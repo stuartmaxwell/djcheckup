@@ -354,6 +354,37 @@ def test_cookie_httponly_check_depends_on_skipped(context):
     assert check_result.result == CheckResult.SKIPPED
 
 
+def test_check_failure_result_info_skips_dependents(context_empty):
+    """Test that a check with failure_result=INFO returns INFO and causes dependents to be skipped."""
+    cookie_check = CookieCheck(
+        check_id="cookie_check",
+        name="Test Cookie Check",
+        cookie_name="missing-cookie",
+        success=True,
+        severity=SeverityWeight.NONE,
+        failure_result=CheckResult.INFO,
+        success_message="ok",
+        failure_message="not found",
+    )
+    dependent_check = CookieHttpOnlyCheck(
+        check_id="cookie_httponly_check",
+        depends_on="cookie_check",
+        name="Test Cookie HttpOnly Check",
+        cookie_name="missing-cookie",
+        success=True,
+        severity=SeverityWeight.LOW,
+        success_message="ok",
+        failure_message="fail",
+    )
+
+    cookie_result = cookie_check.run(context_empty, previous_results={})
+    dependent_result = dependent_check.run(context_empty, previous_results={"cookie_check": cookie_result})
+
+    assert cookie_result.result == CheckResult.INFO
+    assert cookie_result.severity_score == SeverityWeight.NONE
+    assert dependent_result.result == CheckResult.SKIPPED
+
+
 def test_cookie_attributes_case_insensitive():
     """Test that cookie attribute names and SameSite values are matched case-insensitively."""
 
@@ -802,6 +833,38 @@ def test_header_contains_check_fail(context):
     assert header_check.check(context) is False
 
 
+def test_header_pattern_check(context):
+    """Test the header check with a regex pattern matching case-insensitively."""
+    header_check = HeaderCheck(
+        check_id="header_pattern_check",
+        name="Test Header Pattern Check",
+        header_name="test-header-name",
+        pattern=r"^TEST-HEADER-\w+$",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is True
+
+
+def test_header_pattern_check_fail(context):
+    """Test the header check where the header value does not match the regex pattern."""
+    header_check = HeaderCheck(
+        check_id="header_pattern_check_fail",
+        name="Test Header Pattern Check",
+        header_name="test-header-name",
+        pattern=r"^other-\d+$",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is False
+
+
 def test_header_check_conflicting_modes():
     """Test that configuring multiple header value matching modes raises ValueError."""
     with pytest.raises(ValueError):
@@ -824,6 +887,19 @@ def test_header_check_conflicting_modes():
             header_name="test-header-name",
             allowed_values=("test-header-value",),
             contains="header",
+            success=True,
+            severity=SeverityWeight.MEDIUM,
+            success_message="Test success message",
+            failure_message="Test failure message",
+        )
+
+    with pytest.raises(ValueError):
+        HeaderCheck(
+            check_id="header_check_conflicting_pattern",
+            name="Test Conflicting Modes",
+            header_name="test-header-name",
+            contains="header",
+            pattern=r"header",
             success=True,
             severity=SeverityWeight.MEDIUM,
             success_message="Test success message",

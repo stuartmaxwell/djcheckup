@@ -1,6 +1,7 @@
 """Check definitions."""
 
 from djcheckup.checks import (
+    CheckResult,
     ContentCheck,
     CookieCheck,
     CookieHttpOnlyCheck,
@@ -14,15 +15,16 @@ from djcheckup.checks import (
 
 admin_check = PathCheck(
     check_id="admin_check",
+    depends_on="not_found_check",
     name="Is your Django admin site exposed at the default URL?",
-    path="/admin",
+    path="/admin/",
     success=False,
     severity=SeverityWeight.HIGH,
     success_message="""
 Your Django admin site is not exposed at the default URL. This reduces the risk of automated attacks.
 """,
     failure_message="""
-Your Django admin site is accessible at the default URL (`/admin`).
+Your Django admin site is accessible at the default URL (`/admin/`).
 
 Best practice is to restrict admin access to trusted IPs, use strong authentication, and change the admin URL to a
 non-default, unguessable value. Never expose the admin over HTTP; always use HTTPS.
@@ -38,12 +40,13 @@ csrf_check = CookieCheck(
     name="Is a CSRF cookie set?",
     cookie_name="csrftoken",
     success=True,
-    severity=SeverityWeight.LOW,
+    severity=SeverityWeight.NONE,
+    failure_result=CheckResult.INFO,
     success_message="CSRF cookie detected. Your site is protected against cross-site request forgery attacks.",
     failure_message="""
-No CSRF cookie was found. This is expected if your site does not render any forms that require CSRF protection on this
-page. If you have forms that perform POST, PUT, or DELETE requests, ensure Django's CSRF middleware is enabled and not
-bypassed.
+No CSRF cookie was found on this page, so CSRF cookie settings (`Secure`, `SameSite`, `HttpOnly`) could not be
+checked. This is normal if this page does not render a POST form — try scanning a page that includes a form (such as
+your login or contact page) to test your CSRF cookie settings.
 
 Reference:
 - [Django CSRF Protection](https://docs.djangoproject.com/en/stable/ref/csrf/)
@@ -57,14 +60,12 @@ csrf_httponly_check = CookieHttpOnlyCheck(
     name="Is the CSRF cookie HttpOnly?",
     cookie_name="csrftoken",
     success=True,
-    severity=SeverityWeight.MEDIUM,
+    severity=SeverityWeight.LOW,
     success_message="Your CSRF cookie is marked as HttpOnly, which helps prevent some XSS attacks.",
     failure_message="""
 Your CSRF cookie is not marked as HttpOnly. While Django does not set this by default
 (to allow JavaScript access for some use cases), setting HttpOnly can help mitigate certain XSS risks.
 Consider your application's needs before enabling this.
-
-**Note:** This check will be skipped if the `csrf_check` check fails.
 
 Reference:
 - [Django CSRF Cookie Settings](https://docs.djangoproject.com/en/stable/ref/settings/#csrf-cookie-httponly)
@@ -83,10 +84,8 @@ csrf_samesite_check = CookieSameSiteCheck(
 CSRF cookie is marked as SameSite=Lax or SameSite=Strict, which helps prevent CSRF attacks via cross-site requests.
     """,
     failure_message="""
-Your CSRF cookie is not marked as SameSite=Lax. This increases the risk of CSRF attacks.
-Set `CSRF_COOKIE_SAMESITE = 'Lax'` in your Django settings.
-
-**Note:** This check will be skipped if the `csrf_check` check fails.
+Your CSRF cookie is not marked as SameSite=Lax or SameSite=Strict. This increases the risk of CSRF attacks.
+Set `CSRF_COOKIE_SAMESITE = 'Lax'` (or `'Strict'`) in your Django settings.
 
 Reference:
 - [Django CSRF Settings](https://docs.djangoproject.com/en/stable/ref/settings/#csrf-cookie-samesite)
@@ -105,8 +104,6 @@ csrf_secure_check = CookieSecureCheck(
     failure_message="""
 Your CSRF cookie is not marked as Secure. This means it could be sent over unencrypted HTTP,
 exposing it to interception. Set `CSRF_COOKIE_SECURE = True` in your Django settings.
-
-**Note:** This check will be skipped if the `csrf_check` check fails.
 
 Reference:
 - [Django CSRF Settings](https://docs.djangoproject.com/en/stable/ref/settings/#csrf-cookie-secure)
@@ -154,15 +151,21 @@ Reference:
 
 hsts_header_check = HeaderCheck(
     check_id="hsts_header_check",
+    depends_on="https_check",
     name="Is the Strict-Transport-Security (HSTS) header set?",
     header_name="Strict-Transport-Security",
+    pattern=r'(?:^|;\s*)max-age\s*=\s*"?0*[1-9]\d*"?(?:\s*;|$)',
     success=True,
     severity=SeverityWeight.HIGH,
     success_message="Strict-Transport-Security header is set. Your site enforces HTTPS for all visitors.",
     failure_message="""
-Your site does not send the Strict-Transport-Security (HSTS) header. This means browsers may allow users to visit your
-site over HTTP, exposing them to downgrade attacks.
-Set this header in your web server or via Django's `SECURE_HSTS_SECONDS` setting.
+Your site does not send a valid Strict-Transport-Security (HSTS) header with a positive `max-age` (it is either
+missing or disabled with `max-age=0`). This means browsers may allow users to visit your site over HTTP, exposing
+them to downgrade attacks.
+
+Set `SECURE_HSTS_SECONDS` to a positive value in your Django settings (and `SECURE_PROXY_SSL_HEADER` if Django is
+behind a TLS-terminating reverse proxy), or configure the header in your web server. If a reverse proxy or CDN is
+sending `max-age=0`, remove that override so HSTS is not disabled.
 
 Reference:
 - [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-hsts-seconds)
@@ -185,7 +188,7 @@ server or CDN is configured to redirect all HTTP requests to HTTPS.
 
 Reference:
 - [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-ssl-redirect)
-- [Google Web Fundamentals](https://developers.google.com/web/fundamentals/security/encrypt-in-transit/enable-https)
+- [Django Deployment Checklist: HTTPS](https://docs.djangoproject.com/en/stable/howto/deployment/checklist/#https)
 """,
 )
 
@@ -203,22 +206,24 @@ Your site is not accessible via HTTPS. This exposes all traffic to interception 
 valid TLS certificate and configure your web server to serve HTTPS.
 
 Reference:
-- [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-proxy-ssl-header)
-- [Cloudflare SSL](https://support.cloudflare.com/hc/en-us/articles/360023792171-Getting-Started-with-Cloudflare-SSL)
+- [Django Deployment Checklist: HTTPS](https://docs.djangoproject.com/en/stable/howto/deployment/checklist/#https)
+- [Let's Encrypt: Getting Started](https://letsencrypt.org/getting-started/)
 """,
 )
 
 
 login_check = PathCheck(
     check_id="login_check",
+    depends_on="not_found_check",
     name="Is your login page exposed at a default or guessable URL?",
-    path="/accounts/login",
+    path="/accounts/login/",
     success=False,
-    severity=SeverityWeight.MEDIUM,
+    severity=SeverityWeight.LOW,
     success_message="Login page is not exposed at the default URL. This reduces the risk of automated attacks.",
     failure_message="""
-Your login page is accessible at the default URL (`/accounts/login/`). Consider changing it to a non-default path and
-always require HTTPS for login forms. Use strong authentication and rate limiting to prevent brute-force attacks.
+Your login page is accessible at the default URL (`/accounts/login/`). If your site does not need a publicly
+discoverable login page, consider moving it to a non-default path or disabling it. If it is intentionally public,
+always require HTTPS and use strong authentication, MFA, and rate limiting to defend against brute-force attacks.
 """,
 )
 
@@ -228,12 +233,12 @@ sessionid_cookie_check = CookieCheck(
     name="Is the sessionid cookie set?",
     cookie_name="sessionid",
     success=True,
-    severity=SeverityWeight.LOW,
+    severity=SeverityWeight.NONE,
+    failure_result=CheckResult.INFO,
     success_message="Session cookie is set. User sessions are being managed securely.",
     failure_message="""
-No sessionid cookie was found. This is normal if your site does not use sessions on this page. If your application
-relies on sessions for authentication or user data, ensure Django's session middleware is enabled and configured
-correctly.
+No sessionid cookie was found on this page, so session cookie settings (`Secure`, `SameSite`, `HttpOnly`) could not be
+checked. This is normal for anonymous visitors on pages that do not write to the session.
 
 Reference:
 - [Django Sessions](https://docs.djangoproject.com/en/stable/topics/http/sessions/)
@@ -253,8 +258,6 @@ sessionid_httponly_check = CookieHttpOnlyCheck(
 Your sessionid cookie is not marked as HttpOnly. This increases the risk of session theft via XSS.
 Set `SESSION_COOKIE_HTTPONLY = True` in your Django settings.
 
-**Note:** This check will be skipped if the `sessionid_cookie_check` check fails.
-
 Reference:
 - [Django Session Security](https://docs.djangoproject.com/en/stable/ref/settings/#session-cookie-httponly)
 """,
@@ -270,8 +273,8 @@ sessionid_samesite_check = CookieSameSiteCheck(
     severity=SeverityWeight.HIGH,
     success_message="Sessionid cookie is marked as SameSite=Lax or SameSite=Strict. This helps prevent CSRF attacks.",
     failure_message="""
-Your sessionid cookie is not marked as SameSite=Lax. This increases the risk of CSRF attacks.
-Set `SESSION_COOKIE_SAMESITE = 'Lax'` in your Django settings.
+Your sessionid cookie is not marked as SameSite=Lax or SameSite=Strict. This increases the risk of CSRF attacks.
+Set `SESSION_COOKIE_SAMESITE = 'Lax'` (or `'Strict'`) in your Django settings.
 
 Reference:
 - [Django Session Security](https://docs.djangoproject.com/en/stable/ref/settings/#session-cookie-samesite)
@@ -291,8 +294,6 @@ sessionid_secure_check = CookieSecureCheck(
 Your sessionid cookie is not marked as Secure. This means it could be sent over unencrypted HTTP, exposing it to
 interception. Set `SESSION_COOKIE_SECURE = True` in your Django settings.
 
-**Note:** This check will be skipped if the `sessionid_cookie_check` check fails.
-
 Reference:
 - [Django Session Security](https://docs.djangoproject.com/en/stable/ref/settings/#session-cookie-secure)
 """,
@@ -303,12 +304,16 @@ xframe_header_check = HeaderCheck(
     check_id="xframe_header_check",
     name="Is the X-Frame-Options header set?",
     header_name="X-Frame-Options",
+    allowed_values=("DENY", "SAMEORIGIN"),
     success=True,
     severity=SeverityWeight.HIGH,
-    success_message="X-Frame-Options header is set. Your site is protected against clickjacking attacks.",
+    success_message=(
+        "X-Frame-Options header is set to DENY or SAMEORIGIN. Your site is protected against clickjacking attacks."
+    ),
     failure_message="""
-Your site does not send the X-Frame-Options header. This allows your site to be embedded in iframes,
-making it vulnerable to clickjacking. Set this header in your web server or via Django's `XFrameOptionsMiddleware`.
+Your site does not send a valid `X-Frame-Options` header (`DENY` or `SAMEORIGIN`). This allows your site to be
+embedded in iframes, making it vulnerable to clickjacking. Set this header in your web server or via Django's
+`XFrameOptionsMiddleware` (`X_FRAME_OPTIONS = 'DENY'` or `'SAMEORIGIN'`).
 
 Reference:
 - [Django Clickjacking Protection](https://docs.djangoproject.com/en/stable/ref/clickjacking/)
@@ -318,16 +323,16 @@ Reference:
 
 
 all_checks = [
+    not_found_check,
     admin_check,
     csrf_check,
     csrf_httponly_check,
     csrf_samesite_check,
     csrf_secure_check,
-    not_found_check,
     debug_check,
-    hsts_header_check,
     http_check,
     https_check,
+    hsts_header_check,
     login_check,
     sessionid_cookie_check,
     sessionid_httponly_check,

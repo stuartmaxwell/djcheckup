@@ -20,7 +20,7 @@ url = "https://example.com"
 def mock_perfect_site(request: PreparedRequest) -> Response:
     """Return a mock response that mimics a perfect Django site."""
     request_url = urlsplit(request.url)
-    if request_url.path in ["/admin", "/a/b/c/d/e/f/g/h/i/j/xyz/", "/accounts/login"]:
+    if request_url.path in ["/admin/", "/a/b/c/d/e/f/g/h/i/j/xyz/", "/accounts/login/"]:
         return create_response(
             request,
             status_code=404,
@@ -35,8 +35,8 @@ def mock_perfect_site(request: PreparedRequest) -> Response:
         )
 
     headers = [
-        ("X-Frame-Options", "xxx"),
-        ("Strict-Transport-Security", "xxx"),
+        ("X-Frame-Options", "DENY"),
+        ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
         ("Set-Cookie", "csrftoken=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
         ("Set-Cookie", "sessionid=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
     ]
@@ -111,6 +111,7 @@ def test_cli_with_failures(mock_client, monkeypatch):
     assert "Success" in output
     assert "Skipped" in output
     assert "Failure" in output
+    assert "Info" in output
 
 
 def test_cli_insecure_flag(monkeypatch):
