@@ -57,6 +57,7 @@ def test_first_check(mock_client):
     result = checker.run_checks([])
 
     # Assert the check passed (header is present)
+    assert result.check_results[0].check_id == "first_check"
     assert result.check_results[0].name == "Can I connect to your site?"
     assert result.check_results[0].result.value == CheckResult.SUCCESS.value
 
@@ -95,6 +96,7 @@ def test_second_check_fails(mock_client):
     assert result.check_results[0].result.value == CheckResult.SUCCESS.value
 
     # Assert the second check failed
+    assert result.check_results[1].check_id == "failing_check"
     assert result.check_results[1].name == "Failing Check"
     assert result.check_results[1].result.value == CheckResult.FAILURE.value
     assert "An error occurred while running this check" in result.check_results[1].message

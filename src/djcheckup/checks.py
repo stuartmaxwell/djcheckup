@@ -106,6 +106,7 @@ class SiteCheckContext:
 class CheckResponse:
     """The response from an individual check."""
 
+    check_id: str
     name: str
     result: CheckResult
     severity_score: SeverityWeight
@@ -161,6 +162,7 @@ class _BaseCheck(ABC):
 
             if not dependent_result or dependent_result.result != CheckResult.SUCCESS:
                 return CheckResponse(
+                    check_id=self.check_id,
                     name=self.name,
                     result=CheckResult.SKIPPED,
                     severity_score=SeverityWeight.NONE,
@@ -172,6 +174,7 @@ class _BaseCheck(ABC):
         result = CheckResult.SUCCESS if check_result == self.success else CheckResult.FAILURE
 
         return CheckResponse(
+            check_id=self.check_id,
             name=self.name,
             result=result,
             severity_score=self.severity,
@@ -514,6 +517,7 @@ class SiteChecker:
             The `CheckResponse` object indicating the result of the check.
         """
         check_response = CheckResponse(
+            check_id="first_check",
             name="Can I connect to your site?",
             severity_score=SeverityWeight.HIGH,
             result=CheckResult.FAILURE,
@@ -555,7 +559,7 @@ class SiteChecker:
             return site_check_results
 
         # If the first check passes, run all other checks
-        previous_results: dict[str, CheckResponse] = {"first_check": first_check}
+        previous_results: dict[str, CheckResponse] = {first_check.check_id: first_check}
 
         for check in checks:
             try:
@@ -564,6 +568,7 @@ class SiteChecker:
             except Exception as e:
                 error_name = type(e).__name__
                 result = CheckResponse(
+                    check_id=check.check_id,
                     name=check.name,
                     result=CheckResult.FAILURE,
                     severity_score=check.severity,

@@ -167,6 +167,7 @@ def test_cli_json_output(mock_perfect_client, monkeypatch):
     runner = CliRunner()
     result = runner.invoke(app, [url, "--output-json"])
     assert result.exit_code == 0
+    assert '"check_id": "first_check"' in result.stdout
     assert '"name": "Can I connect to your site?"' in result.stdout
     assert '"message": "Connected to your site successfully."' in result.stdout
     assert "Skipped" not in result.stdout
@@ -179,6 +180,7 @@ def test_run_checks_command(mock_perfect_client):
     assert isinstance(result, dict)
     assert "url" in result
     assert "check_results" in result
+    assert result["check_results"][0]["check_id"] == "first_check"
 
 
 def test_run_checks_command_json(mock_perfect_client):

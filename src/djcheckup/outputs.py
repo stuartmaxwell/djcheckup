@@ -12,6 +12,7 @@ from djcheckup.checks import SiteCheckResult
 class CheckResponseDict(TypedDict):
     """Represents the response for a single check."""
 
+    check_id: str
     name: str
     result: str  # from CheckResult
     severity_score: int  # from SeverityWeight

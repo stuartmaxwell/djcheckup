@@ -342,6 +342,7 @@ def test_cookie_httponly_check_depends_on_skipped(context):
 
     previous_results = {
         "cookie_check": CheckResponse(
+            check_id="cookie_check",
             name="Cookie Check",
             result=CheckResult.SKIPPED,
             severity_score=SeverityWeight.NONE,
@@ -349,6 +350,7 @@ def test_cookie_httponly_check_depends_on_skipped(context):
         ),
     }
     check_result = cookie_httponly_check.run(context, previous_results=previous_results)
+    assert check_result.check_id == "cookie_httponly_check"
     assert check_result.result == CheckResult.SKIPPED
 
 
