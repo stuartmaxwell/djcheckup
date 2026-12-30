@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from http.cookiejar import Cookie, CookieJar
 from types import TracebackType
@@ -93,6 +93,13 @@ class SiteCheckContext:
     cookies: CookieJar
     content: str
     response_url: str
+    _response_cache: dict[str, ResponseProtocol] = field(default_factory=dict, repr=False)
+
+    def get(self, url: str) -> ResponseProtocol:
+        """Fetch a URL, returning a cached response if it was already requested in this scan."""
+        if url not in self._response_cache:
+            self._response_cache[url] = self.client.get(url)
+        return self._response_cache[url]
 
 
 @dataclass
@@ -191,7 +198,7 @@ class ContentCheck(_BaseCheck):
             # Append the path to the url
             new_url = urljoin(context.url, self.path)
 
-            response = context.client.get(new_url)
+            response = context.get(new_url)
             response_content = response.text
 
         else:
@@ -358,7 +365,7 @@ class PathCheck(_BaseCheck):
         """Makes a request to the specified path and checks the response."""
         new_url = urljoin(context.url, self.path)
 
-        response = context.client.get(new_url)
+        response = context.get(new_url)
 
         if self.status_code:
             return response.status_code == self.status_code
@@ -390,7 +397,7 @@ class SchemeCheck(_BaseCheck):
         new_url = urlunsplit(url_parts._replace(scheme=self.start_scheme))
 
         # And make a request to the new URL
-        response = context.client.get(new_url)
+        response = context.get(new_url)
 
         return urlsplit(str(response.url)).scheme == self.end_scheme
 
@@ -415,13 +422,15 @@ def create_context(url: str, client: ClientProtocol, response: ResponseProtocol)
         - content: The response content as a string.
         - response_url: The URL of the final response (after any redirects).
     """
+    response_url = str(response.url)
     return SiteCheckContext(
         url=url,
         client=client,
         headers=response.headers,
         cookies=response.cookies,
         content=response.text,
-        response_url=str(response.url),
+        response_url=response_url,
+        _response_cache={url: response, response_url: response},
     )
 
 

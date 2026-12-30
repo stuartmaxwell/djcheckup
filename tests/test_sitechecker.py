@@ -6,7 +6,7 @@ import pytest
 import requests
 from requests.models import PreparedRequest, Response
 
-from djcheckup.checks import CheckResult, PathCheck, RequestsClient, SeverityWeight, SiteChecker
+from djcheckup.checks import CheckResult, ContentCheck, PathCheck, RequestsClient, SeverityWeight, SiteChecker
 from tests.http import MockAdapter, create_mock_client, create_response
 
 url = "https://example.com"
@@ -177,3 +177,43 @@ def test_requests_client_configuration():
     assert adapter.last_verify is False
 
     client.close()
+
+
+def test_context_caches_responses():
+    """Test that SiteCheckContext caches responses by URL within a single scan."""
+    requested_urls = []
+
+    def tracking_handler(request: PreparedRequest) -> Response:
+        assert request.url is not None
+        requested_urls.append(request.url)
+        return create_response(request, status_code=200, content="cached body")
+
+    client = create_mock_client(tracking_handler)
+    checker = SiteChecker(url=url, client=client)
+
+    path_check = PathCheck(
+        check_id="path_check",
+        name="Path Check",
+        path="/shared",
+        success=True,
+        severity=SeverityWeight.LOW,
+        success_message="ok",
+        failure_message="fail",
+    )
+    content_check = ContentCheck(
+        check_id="content_check",
+        name="Content Check",
+        path="/shared",
+        content="cached body",
+        success=True,
+        severity=SeverityWeight.LOW,
+        success_message="ok",
+        failure_message="fail",
+    )
+
+    result = checker.run_checks([path_check, content_check])
+
+    assert all(check.result == CheckResult.SUCCESS for check in result.check_results)
+    assert requested_urls.count(f"{url}/shared") == 1
+    assert checker.context.get(url) is checker.context._response_cache[url]
+    assert requested_urls.count(f"{url}/") == 1
