@@ -54,12 +54,12 @@ def run_checks(
     Returns:
         The result of the checks, either as a JSON string or a SiteCheckResult object.
     """
-    with SiteChecker(url, client=client) as checker:
-        results = checker.run_checks(all_checks)
-
     if output_format not in {"object", "json"}:
         msg = f"Invalid output_format: {output_format!r}. Must be 'object' or 'json'."
         raise ValueError(msg)
+
+    with SiteChecker(url, client=client) as checker:
+        results = checker.run_checks(all_checks)
 
     if output_format == "json":
         return sitecheck_as_json(results)

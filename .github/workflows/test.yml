@@ -6,6 +6,25 @@ on:
   workflow_dispatch:
 
 jobs:
+  lint:
+    name: Lint and Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Install PDM and Python
+        uses: pdm-project/setup-pdm@v4
+        with:
+          cache: true
+      - name: Install dependencies
+        run: pdm install
+      - name: Run Ruff Check
+        run: pdm run ruff check .
+      - name: Run Ruff Format Check
+        run: pdm run ruff format --check .
+      - name: Run Mypy
+        run: pdm run mypy src tests
+
   test:
     name: Run Tests
     runs-on: ubuntu-latest

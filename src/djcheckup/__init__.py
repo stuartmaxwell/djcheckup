@@ -1,8 +1,10 @@
 """DJ Checkup CLI package."""
 
+from importlib.metadata import version
+
 from djcheckup.api import run_checks
 from djcheckup.outputs import SiteCheckResultDict
 
-__all__ = ["SiteCheckResultDict", "run_checks"]
+__all__ = ["SiteCheckResultDict", "__version__", "run_checks"]
 
-__version__ = "1.0.0"
+__version__ = version("djcheckup")

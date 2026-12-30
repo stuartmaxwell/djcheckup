@@ -6,6 +6,7 @@ import pytest
 from requests.models import PreparedRequest, Response
 
 from djcheckup.checks import (
+    CheckResponse,
     CheckResult,
     ContentCheck,
     CookieCheck,
@@ -324,6 +325,100 @@ def test_cookie_httponly_check_depends_on(context):
 
     check_result = cookie_httponly_check.run(context, previous_results={})
     assert check_result.result.value == CheckResult.SKIPPED.value
+
+
+def test_cookie_httponly_check_depends_on_skipped(context):
+    """Test that a check depending on a skipped check is also skipped."""
+    cookie_httponly_check = CookieHttpOnlyCheck(
+        check_id="cookie_httponly_check",
+        depends_on="cookie_check",
+        name="Test Cookie HttpOnly Check",
+        cookie_name="test-complex-cookie2",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="""Test failure message""",
+    )
+
+    previous_results = {
+        "cookie_check": CheckResponse(
+            name="Cookie Check",
+            result=CheckResult.SKIPPED,
+            severity_score=SeverityWeight.NONE,
+            message="Skipped",
+        ),
+    }
+    check_result = cookie_httponly_check.run(context, previous_results=previous_results)
+    assert check_result.result == CheckResult.SKIPPED
+
+
+def test_cookie_attributes_case_insensitive():
+    """Test that cookie attribute names and SameSite values are matched case-insensitively."""
+
+    def handler(request: PreparedRequest) -> Response:
+        headers = [
+            ("Set-Cookie", "lower-cookie=val1; Path=/; httponly; secure; samesite=lax"),
+            ("Set-Cookie", "upper-cookie=val2; Path=/; HTTPONLY; SECURE; SAMESITE=STRICT"),
+        ]
+        return create_response(request, status_code=200, headers=headers)
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    case_context = create_context(url=url, client=client, response=response)
+
+    lower_httponly = CookieHttpOnlyCheck(
+        check_id="lower_httponly",
+        name="Lower HttpOnly",
+        cookie_name="lower-cookie",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="ok",
+        failure_message="fail",
+    )
+    upper_httponly = CookieHttpOnlyCheck(
+        check_id="upper_httponly",
+        name="Upper HttpOnly",
+        cookie_name="upper-cookie",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="ok",
+        failure_message="fail",
+    )
+    lower_samesite_default = CookieSameSiteCheck(
+        check_id="lower_samesite_default",
+        name="Lower SameSite Default",
+        cookie_name="lower-cookie",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="ok",
+        failure_message="fail",
+    )
+    lower_samesite_explicit = CookieSameSiteCheck(
+        check_id="lower_samesite_explicit",
+        name="Lower SameSite Explicit",
+        cookie_name="lower-cookie",
+        samesite_value="Lax",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="ok",
+        failure_message="fail",
+    )
+    upper_samesite_explicit = CookieSameSiteCheck(
+        check_id="upper_samesite_explicit",
+        name="Upper SameSite Explicit",
+        cookie_name="upper-cookie",
+        samesite_value="Strict",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="ok",
+        failure_message="fail",
+    )
+
+    assert lower_httponly.check(case_context) is True
+    assert upper_httponly.check(case_context) is True
+    assert lower_samesite_default.check(case_context) is True
+    assert lower_samesite_explicit.check(case_context) is True
+    assert upper_samesite_explicit.check(case_context) is True
 
 
 def test_cookie_httponly_check_empty(context_empty):

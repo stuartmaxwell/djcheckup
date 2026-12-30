@@ -1,11 +1,14 @@
 """Tests for the CLI interface."""
 
+from importlib.metadata import version
+from typing import Self
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 from requests.models import PreparedRequest, Response
 from typer.testing import CliRunner
 
+import djcheckup
 from djcheckup.api import run_checks
 from djcheckup.checks import SiteCheckResult
 from djcheckup.cli import app
@@ -126,7 +129,7 @@ def test_cli_insecure_flag(monkeypatch):
             """Just returns an empty SiteCheckResult."""
             return SiteCheckResult(url=url, check_results=[])
 
-        def __enter__(self) -> "MockSiteChecker":
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *args: object) -> None:
@@ -184,7 +187,23 @@ def test_run_checks_command_json(mock_perfect_client):
     assert isinstance(result, str)
 
 
-def test_run_checks_command_unknown_output_format(mock_perfect_client):
-    """Test the run_checks command with mocked HTTP client."""
+def test_run_checks_command_unknown_output_format():
+    """Test that an invalid output_format raises ValueError before making HTTP requests."""
+    called = False
+
+    def fail_if_called(request: PreparedRequest) -> Response:
+        nonlocal called
+        called = True
+        return create_response(request, status_code=200)
+
+    client = create_mock_client(fail_if_called)
+
     with pytest.raises(ValueError):
-        run_checks(url, output_format="unknown", client=mock_perfect_client)  # type: ignore
+        run_checks(url, output_format="unknown", client=client)  # type: ignore
+
+    assert called is False
+
+
+def test_package_version():
+    """Test that package __version__ matches installed distribution metadata."""
+    assert djcheckup.__version__ == version("djcheckup")

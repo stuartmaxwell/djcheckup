@@ -43,6 +43,25 @@ version := `echo "from tomllib import load; print(load(open('pyproject.toml', 'r
 @test *ARGS:
     pdm run pytest {{ ARGS }}
 
+# Run ruff linter
+@lint *ARGS:
+    pdm run ruff check . {{ ARGS }}
+
+# Check code formatting with ruff
+@fmt-check:
+    pdm run ruff format --check .
+
+# Format code with ruff
+@fmt:
+    pdm run ruff format .
+
+# Run mypy type checks
+@typecheck:
+    pdm run mypy src tests
+
+# Run all quality checks
+@check: lint fmt-check typecheck test
+
 # Run coverage
 @cov:
     pdm run pytest --cov
