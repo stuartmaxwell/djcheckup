@@ -131,7 +131,7 @@ class _BaseCheck(ABC):
         if self.depends_on:
             dependent_result = previous_results.get(self.depends_on)
 
-            if not dependent_result or dependent_result.result == CheckResult.FAILURE:
+            if not dependent_result or dependent_result.result != CheckResult.SUCCESS:
                 return CheckResponse(
                     name=self.name,
                     result=CheckResult.SKIPPED,

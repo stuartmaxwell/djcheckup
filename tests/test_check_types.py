@@ -6,6 +6,7 @@ import pytest
 from requests.models import PreparedRequest, Response
 
 from djcheckup.checks import (
+    CheckResponse,
     CheckResult,
     ContentCheck,
     CookieCheck,
@@ -324,6 +325,31 @@ def test_cookie_httponly_check_depends_on(context):
 
     check_result = cookie_httponly_check.run(context, previous_results={})
     assert check_result.result.value == CheckResult.SKIPPED.value
+
+
+def test_cookie_httponly_check_depends_on_skipped(context):
+    """Test that a check depending on a skipped check is also skipped."""
+    cookie_httponly_check = CookieHttpOnlyCheck(
+        check_id="cookie_httponly_check",
+        depends_on="cookie_check",
+        name="Test Cookie HttpOnly Check",
+        cookie_name="test-complex-cookie2",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="""Test failure message""",
+    )
+
+    previous_results = {
+        "cookie_check": CheckResponse(
+            name="Cookie Check",
+            result=CheckResult.SKIPPED,
+            severity_score=SeverityWeight.NONE,
+            message="Skipped",
+        ),
+    }
+    check_result = cookie_httponly_check.run(context, previous_results=previous_results)
+    assert check_result.result == CheckResult.SKIPPED
 
 
 def test_cookie_httponly_check_empty(context_empty):
