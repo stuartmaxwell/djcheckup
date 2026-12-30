@@ -953,3 +953,78 @@ def test_scheme_check_fail_http_https(context_redirect):
     )
 
     assert scheme_check_fail_http_https.check(context_redirect) is True
+
+
+def test_scheme_check_fails_on_error_status():
+    """Test that SchemeCheck returns False when the scheme request returns a non-2xx status."""
+
+    def handler(request: PreparedRequest) -> Response:
+        assert isinstance(request.url, str)
+        if urlsplit(request.url).scheme == "https":
+            return create_response(request, status_code=500, content="Server error")
+        return create_response(request, status_code=200, content="OK")
+
+    client = create_mock_client(handler)
+    response = client.get("http://example.com")
+    http_context = create_context(url="http://example.com", client=client, response=response)
+
+    https_check = SchemeCheck(
+        check_id="https_check",
+        name="HTTPS Check",
+        start_scheme="https",
+        end_scheme="https",
+        success=True,
+        severity=SeverityWeight.HIGH,
+        success_message="ok",
+        failure_message="fail",
+    )
+
+    assert https_check.check(http_context) is False
+
+
+def test_path_and_content_checks_use_response_url():
+    """Test that PathCheck and ContentCheck resolve paths against context.response_url."""
+    requested_urls = []
+
+    def handler(request: PreparedRequest) -> Response:
+        assert isinstance(request.url, str)
+        requested_urls.append(request.url)
+        request_url = urlsplit(request.url)
+        if request_url.scheme == "http" and request_url.netloc == "example.com":
+            return create_response(
+                request,
+                status_code=301,
+                headers={"Location": "https://www.example.com/"},
+            )
+        return create_response(request, status_code=200, content="Found on www")
+
+    client = create_mock_client(handler)
+    initial_response = client.get("http://example.com")
+    redirected_context = create_context(url="http://example.com", client=client, response=initial_response)
+
+    path_check = PathCheck(
+        check_id="path_check",
+        name="Path Check",
+        path="/admin",
+        success=True,
+        severity=SeverityWeight.HIGH,
+        success_message="ok",
+        failure_message="fail",
+    )
+    content_check = ContentCheck(
+        check_id="content_check",
+        name="Content Check",
+        path="/page",
+        content="Found on www",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="ok",
+        failure_message="fail",
+    )
+
+    assert path_check.check(redirected_context) is True
+    assert content_check.check(redirected_context) is True
+    assert "https://www.example.com/admin" in requested_urls
+    assert "https://www.example.com/page" in requested_urls
+    assert "http://example.com/admin" not in requested_urls
+    assert "http://example.com/page" not in requested_urls

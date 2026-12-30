@@ -195,8 +195,8 @@ class ContentCheck(_BaseCheck):
         response_content: str = ""
 
         if self.path:
-            # Append the path to the url
-            new_url = urljoin(context.url, self.path)
+            # Append the path to the final response URL
+            new_url = urljoin(context.response_url, self.path)
 
             response = context.get(new_url)
             response_content = response.text
@@ -363,7 +363,7 @@ class PathCheck(_BaseCheck):
 
     def check(self, context: SiteCheckContext) -> bool:
         """Makes a request to the specified path and checks the response."""
-        new_url = urljoin(context.url, self.path)
+        new_url = urljoin(context.response_url, self.path)
 
         response = context.get(new_url)
 
@@ -399,7 +399,10 @@ class SchemeCheck(_BaseCheck):
         # And make a request to the new URL
         response = context.get(new_url)
 
-        return urlsplit(str(response.url)).scheme == self.end_scheme
+        return (
+            HTTP_SUCCESS_MIN <= response.status_code < HTTP_SUCCESS_MAX
+            and urlsplit(str(response.url)).scheme == self.end_scheme
+        )
 
 
 def create_context(url: str, client: ClientProtocol, response: ResponseProtocol) -> SiteCheckContext:
