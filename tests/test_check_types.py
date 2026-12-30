@@ -342,6 +342,7 @@ def test_cookie_httponly_check_depends_on_skipped(context):
 
     previous_results = {
         "cookie_check": CheckResponse(
+            check_id="cookie_check",
             name="Cookie Check",
             result=CheckResult.SKIPPED,
             severity_score=SeverityWeight.NONE,
@@ -349,6 +350,7 @@ def test_cookie_httponly_check_depends_on_skipped(context):
         ),
     }
     check_result = cookie_httponly_check.run(context, previous_results=previous_results)
+    assert check_result.check_id == "cookie_httponly_check"
     assert check_result.result == CheckResult.SKIPPED
 
 
@@ -736,6 +738,99 @@ def test_header_value_check_missing_header(context):
     assert header_value_check_missing_header.check(context) is False
 
 
+def test_header_allowed_values_check(context):
+    """Test the header check with allowed_values matching case-insensitively."""
+    header_check = HeaderCheck(
+        check_id="header_allowed_values_check",
+        name="Test Header Allowed Values Check",
+        header_name="test-header-name",
+        allowed_values=("OTHER-VALUE", "TEST-HEADER-VALUE"),
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is True
+
+
+def test_header_allowed_values_check_fail(context):
+    """Test the header check where the header value is not in allowed_values."""
+    header_check = HeaderCheck(
+        check_id="header_allowed_values_check_fail",
+        name="Test Header Allowed Values Check",
+        header_name="test-header-name",
+        allowed_values=("value-a", "value-b"),
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is False
+
+
+def test_header_contains_check(context):
+    """Test the header check with contains matching case-insensitively."""
+    header_check = HeaderCheck(
+        check_id="header_contains_check",
+        name="Test Header Contains Check",
+        header_name="test-header-name",
+        contains="HEADER-VAL",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is True
+
+
+def test_header_contains_check_fail(context):
+    """Test the header check where the header value does not contain the substring."""
+    header_check = HeaderCheck(
+        check_id="header_contains_check_fail",
+        name="Test Header Contains Check",
+        header_name="test-header-name",
+        contains="not-present",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is False
+
+
+def test_header_check_conflicting_modes():
+    """Test that configuring multiple header value matching modes raises ValueError."""
+    with pytest.raises(ValueError):
+        HeaderCheck(
+            check_id="header_check_conflicting",
+            name="Test Conflicting Modes",
+            header_name="test-header-name",
+            header_value="test-header-value",
+            allowed_values=("test-header-value",),
+            success=True,
+            severity=SeverityWeight.MEDIUM,
+            success_message="Test success message",
+            failure_message="Test failure message",
+        )
+
+    with pytest.raises(ValueError):
+        HeaderCheck(
+            check_id="header_check_conflicting_contains",
+            name="Test Conflicting Modes",
+            header_name="test-header-name",
+            allowed_values=("test-header-value",),
+            contains="header",
+            success=True,
+            severity=SeverityWeight.MEDIUM,
+            success_message="Test success message",
+            failure_message="Test failure message",
+        )
+
+
 def test_path_check(context):
     """Test the path check where the response is 200."""
     path_check = PathCheck(
@@ -860,3 +955,78 @@ def test_scheme_check_fail_http_https(context_redirect):
     )
 
     assert scheme_check_fail_http_https.check(context_redirect) is True
+
+
+def test_scheme_check_fails_on_error_status():
+    """Test that SchemeCheck returns False when the scheme request returns a non-2xx status."""
+
+    def handler(request: PreparedRequest) -> Response:
+        assert isinstance(request.url, str)
+        if urlsplit(request.url).scheme == "https":
+            return create_response(request, status_code=500, content="Server error")
+        return create_response(request, status_code=200, content="OK")
+
+    client = create_mock_client(handler)
+    response = client.get("http://example.com")
+    http_context = create_context(url="http://example.com", client=client, response=response)
+
+    https_check = SchemeCheck(
+        check_id="https_check",
+        name="HTTPS Check",
+        start_scheme="https",
+        end_scheme="https",
+        success=True,
+        severity=SeverityWeight.HIGH,
+        success_message="ok",
+        failure_message="fail",
+    )
+
+    assert https_check.check(http_context) is False
+
+
+def test_path_and_content_checks_use_response_url():
+    """Test that PathCheck and ContentCheck resolve paths against context.response_url."""
+    requested_urls = []
+
+    def handler(request: PreparedRequest) -> Response:
+        assert isinstance(request.url, str)
+        requested_urls.append(request.url)
+        request_url = urlsplit(request.url)
+        if request_url.scheme == "http" and request_url.netloc == "example.com":
+            return create_response(
+                request,
+                status_code=301,
+                headers={"Location": "https://www.example.com/"},
+            )
+        return create_response(request, status_code=200, content="Found on www")
+
+    client = create_mock_client(handler)
+    initial_response = client.get("http://example.com")
+    redirected_context = create_context(url="http://example.com", client=client, response=initial_response)
+
+    path_check = PathCheck(
+        check_id="path_check",
+        name="Path Check",
+        path="/admin",
+        success=True,
+        severity=SeverityWeight.HIGH,
+        success_message="ok",
+        failure_message="fail",
+    )
+    content_check = ContentCheck(
+        check_id="content_check",
+        name="Content Check",
+        path="/page",
+        content="Found on www",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="ok",
+        failure_message="fail",
+    )
+
+    assert path_check.check(redirected_context) is True
+    assert content_check.check(redirected_context) is True
+    assert "https://www.example.com/admin" in requested_urls
+    assert "https://www.example.com/page" in requested_urls
+    assert "http://example.com/admin" not in requested_urls
+    assert "http://example.com/page" not in requested_urls

@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from http.cookiejar import Cookie, CookieJar
 from types import TracebackType
@@ -93,12 +93,20 @@ class SiteCheckContext:
     cookies: CookieJar
     content: str
     response_url: str
+    _response_cache: dict[str, ResponseProtocol] = field(default_factory=dict, repr=False)
+
+    def get(self, url: str) -> ResponseProtocol:
+        """Fetch a URL, returning a cached response if it was already requested in this scan."""
+        if url not in self._response_cache:
+            self._response_cache[url] = self.client.get(url)
+        return self._response_cache[url]
 
 
 @dataclass
 class CheckResponse:
     """The response from an individual check."""
 
+    check_id: str
     name: str
     result: CheckResult
     severity_score: SeverityWeight
@@ -154,6 +162,7 @@ class _BaseCheck(ABC):
 
             if not dependent_result or dependent_result.result != CheckResult.SUCCESS:
                 return CheckResponse(
+                    check_id=self.check_id,
                     name=self.name,
                     result=CheckResult.SKIPPED,
                     severity_score=SeverityWeight.NONE,
@@ -165,6 +174,7 @@ class _BaseCheck(ABC):
         result = CheckResult.SUCCESS if check_result == self.success else CheckResult.FAILURE
 
         return CheckResponse(
+            check_id=self.check_id,
             name=self.name,
             result=result,
             severity_score=self.severity,
@@ -188,10 +198,10 @@ class ContentCheck(_BaseCheck):
         response_content: str = ""
 
         if self.path:
-            # Append the path to the url
-            new_url = urljoin(context.url, self.path)
+            # Append the path to the final response URL
+            new_url = urljoin(context.response_url, self.path)
 
-            response = context.client.get(new_url)
+            response = context.get(new_url)
             response_content = response.text
 
         else:
@@ -301,22 +311,42 @@ class HeaderCheck(_BaseCheck):
     """A header check.
 
     Checks if a specific header name is present.
-    If the header value is provided, also checks if it matches the actual value.
+    Optionally checks that the header value matches `header_value`, is in `allowed_values`,
+    or contains `contains` (all matched case-insensitively).
     """
 
     header_name: str
     header_value: str = ""
+    allowed_values: tuple[str, ...] = ()
+    contains: str = ""
+
+    def __post_init__(self) -> None:
+        """Validate that at most one value-matching mode is configured."""
+        active_modes = sum(bool(mode) for mode in (self.header_value, self.allowed_values, self.contains))
+        if active_modes > 1:
+            msg = "Only one of 'header_value', 'allowed_values', or 'contains' may be set."
+            raise ValueError(msg)
 
     def check(self, context: SiteCheckContext) -> bool:
-        """Check if a specific header is present and optionally if it matches a given value."""
+        """Check if a specific header is present and satisfies any configured value match."""
         # Normalize header names to lowercase for case-insensitive comparison
         headers = {k.lower(): v for k, v in context.headers.items()}
         actual_value = headers.get(self.header_name.lower())
         if actual_value is None:
             return False
 
-        # Compare header values case-insensitively if header_value is provided
-        return not (self.header_value and actual_value.lower() != self.header_value.lower())
+        normalized_value = actual_value.strip().lower()
+
+        if self.header_value:
+            return normalized_value == self.header_value.strip().lower()
+
+        if self.allowed_values:
+            return normalized_value in {value.strip().lower() for value in self.allowed_values}
+
+        if self.contains:
+            return self.contains.lower() in normalized_value
+
+        return True
 
 
 @dataclass
@@ -336,9 +366,9 @@ class PathCheck(_BaseCheck):
 
     def check(self, context: SiteCheckContext) -> bool:
         """Makes a request to the specified path and checks the response."""
-        new_url = urljoin(context.url, self.path)
+        new_url = urljoin(context.response_url, self.path)
 
-        response = context.client.get(new_url)
+        response = context.get(new_url)
 
         if self.status_code:
             return response.status_code == self.status_code
@@ -370,9 +400,12 @@ class SchemeCheck(_BaseCheck):
         new_url = urlunsplit(url_parts._replace(scheme=self.start_scheme))
 
         # And make a request to the new URL
-        response = context.client.get(new_url)
+        response = context.get(new_url)
 
-        return urlsplit(str(response.url)).scheme == self.end_scheme
+        return (
+            HTTP_SUCCESS_MIN <= response.status_code < HTTP_SUCCESS_MAX
+            and urlsplit(str(response.url)).scheme == self.end_scheme
+        )
 
 
 def create_context(url: str, client: ClientProtocol, response: ResponseProtocol) -> SiteCheckContext:
@@ -395,13 +428,15 @@ def create_context(url: str, client: ClientProtocol, response: ResponseProtocol)
         - content: The response content as a string.
         - response_url: The URL of the final response (after any redirects).
     """
+    response_url = str(response.url)
     return SiteCheckContext(
         url=url,
         client=client,
         headers=response.headers,
         cookies=response.cookies,
         content=response.text,
-        response_url=str(response.url),
+        response_url=response_url,
+        _response_cache={url: response, response_url: response},
     )
 
 
@@ -482,6 +517,7 @@ class SiteChecker:
             The `CheckResponse` object indicating the result of the check.
         """
         check_response = CheckResponse(
+            check_id="first_check",
             name="Can I connect to your site?",
             severity_score=SeverityWeight.HIGH,
             result=CheckResult.FAILURE,
@@ -523,7 +559,7 @@ class SiteChecker:
             return site_check_results
 
         # If the first check passes, run all other checks
-        previous_results: dict[str, CheckResponse] = {"first_check": first_check}
+        previous_results: dict[str, CheckResponse] = {first_check.check_id: first_check}
 
         for check in checks:
             try:
@@ -532,6 +568,7 @@ class SiteChecker:
             except Exception as e:
                 error_name = type(e).__name__
                 result = CheckResponse(
+                    check_id=check.check_id,
                     name=check.name,
                     result=CheckResult.FAILURE,
                     severity_score=check.severity,

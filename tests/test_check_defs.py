@@ -59,3 +59,20 @@ def test_all_checks(mock_client):
         assert check_result.result.value == CheckResult.SUCCESS.value, (
             f"Check {check_result.name} failed: {check_result.message}"
         )
+
+
+def test_debug_checks_share_cached_404_response():
+    """Test that not_found_check and debug_check only request the 404 probe path once."""
+    requested_paths = []
+
+    def tracking_perfect_site(request: PreparedRequest) -> Response:
+        assert isinstance(request.url, str)
+        requested_paths.append(urlsplit(request.url).path)
+        return mock_perfect_site(request)
+
+    client = create_mock_client(tracking_perfect_site)
+    checker = SiteChecker(url=url, client=client)
+    results = checker.run_checks(all_checks)
+
+    assert all(check.result == CheckResult.SUCCESS for check in results.check_results)
+    assert requested_paths.count("/a/b/c/d/e/f/g/h/i/j/xyz/") == 1
