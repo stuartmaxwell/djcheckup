@@ -111,6 +111,7 @@ def test_cli_with_failures(mock_client, monkeypatch):
     assert "Success" in output
     assert "Skipped" in output
     assert "Failure" in output
+    assert "Info" in output
 
 
 def test_cli_insecure_flag(monkeypatch):

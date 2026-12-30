@@ -1,6 +1,7 @@
 """Check definitions."""
 
 from djcheckup.checks import (
+    CheckResult,
     ContentCheck,
     CookieCheck,
     CookieHttpOnlyCheck,
@@ -39,12 +40,13 @@ csrf_check = CookieCheck(
     name="Is a CSRF cookie set?",
     cookie_name="csrftoken",
     success=True,
-    severity=SeverityWeight.LOW,
+    severity=SeverityWeight.NONE,
+    failure_result=CheckResult.INFO,
     success_message="CSRF cookie detected. Your site is protected against cross-site request forgery attacks.",
     failure_message="""
-No CSRF cookie was found. This is expected if your site does not render any forms that require CSRF protection on this
-page. If you have forms that perform POST, PUT, or DELETE requests, ensure Django's CSRF middleware is enabled and not
-bypassed.
+No CSRF cookie was found on this page, so CSRF cookie settings (`Secure`, `SameSite`, `HttpOnly`) could not be
+checked. This is normal if this page does not render a POST form — try scanning a page that includes a form (such as
+your login or contact page) to test your CSRF cookie settings.
 
 Reference:
 - [Django CSRF Protection](https://docs.djangoproject.com/en/stable/ref/csrf/)
@@ -58,14 +60,12 @@ csrf_httponly_check = CookieHttpOnlyCheck(
     name="Is the CSRF cookie HttpOnly?",
     cookie_name="csrftoken",
     success=True,
-    severity=SeverityWeight.MEDIUM,
+    severity=SeverityWeight.LOW,
     success_message="Your CSRF cookie is marked as HttpOnly, which helps prevent some XSS attacks.",
     failure_message="""
 Your CSRF cookie is not marked as HttpOnly. While Django does not set this by default
 (to allow JavaScript access for some use cases), setting HttpOnly can help mitigate certain XSS risks.
 Consider your application's needs before enabling this.
-
-**Note:** This check will be skipped if the `csrf_check` check fails.
 
 Reference:
 - [Django CSRF Cookie Settings](https://docs.djangoproject.com/en/stable/ref/settings/#csrf-cookie-httponly)
@@ -84,10 +84,8 @@ csrf_samesite_check = CookieSameSiteCheck(
 CSRF cookie is marked as SameSite=Lax or SameSite=Strict, which helps prevent CSRF attacks via cross-site requests.
     """,
     failure_message="""
-Your CSRF cookie is not marked as SameSite=Lax. This increases the risk of CSRF attacks.
-Set `CSRF_COOKIE_SAMESITE = 'Lax'` in your Django settings.
-
-**Note:** This check will be skipped if the `csrf_check` check fails.
+Your CSRF cookie is not marked as SameSite=Lax or SameSite=Strict. This increases the risk of CSRF attacks.
+Set `CSRF_COOKIE_SAMESITE = 'Lax'` (or `'Strict'`) in your Django settings.
 
 Reference:
 - [Django CSRF Settings](https://docs.djangoproject.com/en/stable/ref/settings/#csrf-cookie-samesite)
@@ -106,8 +104,6 @@ csrf_secure_check = CookieSecureCheck(
     failure_message="""
 Your CSRF cookie is not marked as Secure. This means it could be sent over unencrypted HTTP,
 exposing it to interception. Set `CSRF_COOKIE_SECURE = True` in your Django settings.
-
-**Note:** This check will be skipped if the `csrf_check` check fails.
 
 Reference:
 - [Django CSRF Settings](https://docs.djangoproject.com/en/stable/ref/settings/#csrf-cookie-secure)
@@ -192,7 +188,7 @@ server or CDN is configured to redirect all HTTP requests to HTTPS.
 
 Reference:
 - [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-ssl-redirect)
-- [Google Web Fundamentals](https://developers.google.com/web/fundamentals/security/encrypt-in-transit/enable-https)
+- [Django Deployment Checklist: HTTPS](https://docs.djangoproject.com/en/stable/howto/deployment/checklist/#https)
 """,
 )
 
@@ -210,8 +206,8 @@ Your site is not accessible via HTTPS. This exposes all traffic to interception 
 valid TLS certificate and configure your web server to serve HTTPS.
 
 Reference:
-- [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-proxy-ssl-header)
-- [Cloudflare SSL](https://support.cloudflare.com/hc/en-us/articles/360023792171-Getting-Started-with-Cloudflare-SSL)
+- [Django Deployment Checklist: HTTPS](https://docs.djangoproject.com/en/stable/howto/deployment/checklist/#https)
+- [Let's Encrypt: Getting Started](https://letsencrypt.org/getting-started/)
 """,
 )
 
@@ -237,12 +233,12 @@ sessionid_cookie_check = CookieCheck(
     name="Is the sessionid cookie set?",
     cookie_name="sessionid",
     success=True,
-    severity=SeverityWeight.LOW,
+    severity=SeverityWeight.NONE,
+    failure_result=CheckResult.INFO,
     success_message="Session cookie is set. User sessions are being managed securely.",
     failure_message="""
-No sessionid cookie was found. This is normal if your site does not use sessions on this page. If your application
-relies on sessions for authentication or user data, ensure Django's session middleware is enabled and configured
-correctly.
+No sessionid cookie was found on this page, so session cookie settings (`Secure`, `SameSite`, `HttpOnly`) could not be
+checked. This is normal for anonymous visitors on pages that do not write to the session.
 
 Reference:
 - [Django Sessions](https://docs.djangoproject.com/en/stable/topics/http/sessions/)
@@ -262,8 +258,6 @@ sessionid_httponly_check = CookieHttpOnlyCheck(
 Your sessionid cookie is not marked as HttpOnly. This increases the risk of session theft via XSS.
 Set `SESSION_COOKIE_HTTPONLY = True` in your Django settings.
 
-**Note:** This check will be skipped if the `sessionid_cookie_check` check fails.
-
 Reference:
 - [Django Session Security](https://docs.djangoproject.com/en/stable/ref/settings/#session-cookie-httponly)
 """,
@@ -279,8 +273,8 @@ sessionid_samesite_check = CookieSameSiteCheck(
     severity=SeverityWeight.HIGH,
     success_message="Sessionid cookie is marked as SameSite=Lax or SameSite=Strict. This helps prevent CSRF attacks.",
     failure_message="""
-Your sessionid cookie is not marked as SameSite=Lax. This increases the risk of CSRF attacks.
-Set `SESSION_COOKIE_SAMESITE = 'Lax'` in your Django settings.
+Your sessionid cookie is not marked as SameSite=Lax or SameSite=Strict. This increases the risk of CSRF attacks.
+Set `SESSION_COOKIE_SAMESITE = 'Lax'` (or `'Strict'`) in your Django settings.
 
 Reference:
 - [Django Session Security](https://docs.djangoproject.com/en/stable/ref/settings/#session-cookie-samesite)
@@ -299,8 +293,6 @@ sessionid_secure_check = CookieSecureCheck(
     failure_message="""
 Your sessionid cookie is not marked as Secure. This means it could be sent over unencrypted HTTP, exposing it to
 interception. Set `SESSION_COOKIE_SECURE = True` in your Django settings.
-
-**Note:** This check will be skipped if the `sessionid_cookie_check` check fails.
 
 Reference:
 - [Django Session Security](https://docs.djangoproject.com/en/stable/ref/settings/#session-cookie-secure)

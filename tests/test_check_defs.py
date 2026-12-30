@@ -167,3 +167,24 @@ def test_path_checks_skipped_on_soft_404():
     assert by_id["admin_check"].result == CheckResult.SKIPPED
     assert by_id["login_check"].result == CheckResult.SKIPPED
     assert by_id["debug_check"].result == CheckResult.SKIPPED
+
+
+def test_missing_cookies_return_info_and_skip_attribute_checks():
+    """Test that missing csrftoken/sessionid return INFO and skip their dependent attribute checks."""
+
+    def no_cookie_handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, content="No cookies here")
+
+    client = create_mock_client(no_cookie_handler)
+    checker = SiteChecker(url=url, client=client)
+    results = checker.run_checks(all_checks)
+
+    by_id = {result.check_id: result for result in results.check_results}
+    assert by_id["csrf_check"].result == CheckResult.INFO
+    assert by_id["csrf_httponly_check"].result == CheckResult.SKIPPED
+    assert by_id["csrf_samesite_check"].result == CheckResult.SKIPPED
+    assert by_id["csrf_secure_check"].result == CheckResult.SKIPPED
+    assert by_id["sessionid_cookie_check"].result == CheckResult.INFO
+    assert by_id["sessionid_httponly_check"].result == CheckResult.SKIPPED
+    assert by_id["sessionid_samesite_check"].result == CheckResult.SKIPPED
+    assert by_id["sessionid_secure_check"].result == CheckResult.SKIPPED

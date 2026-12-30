@@ -73,6 +73,7 @@ class CheckResult(Enum):
     SUCCESS = "success"
     FAILURE = "failure"
     SKIPPED = "skipped"
+    INFO = "info"
 
 
 @dataclass
@@ -133,6 +134,7 @@ class _BaseCheck(ABC):
     success_message: str
     failure_message: str
     depends_on: str | None = None
+    failure_result: Literal[CheckResult.FAILURE, CheckResult.INFO] = CheckResult.FAILURE
 
     @abstractmethod
     def check(self, context: SiteCheckContext) -> bool:
@@ -167,12 +169,12 @@ class _BaseCheck(ABC):
                     name=self.name,
                     result=CheckResult.SKIPPED,
                     severity_score=SeverityWeight.NONE,
-                    message=f"Check skipped due to failed or missing dependency: {self.depends_on}",
+                    message=f"Check skipped due to unmet dependency: {self.depends_on}",
                 )
 
         check_result = self.check(context)
 
-        result = CheckResult.SUCCESS if check_result == self.success else CheckResult.FAILURE
+        result = CheckResult.SUCCESS if check_result == self.success else self.failure_result
 
         return CheckResponse(
             check_id=self.check_id,

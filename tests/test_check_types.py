@@ -354,6 +354,37 @@ def test_cookie_httponly_check_depends_on_skipped(context):
     assert check_result.result == CheckResult.SKIPPED
 
 
+def test_check_failure_result_info_skips_dependents(context_empty):
+    """Test that a check with failure_result=INFO returns INFO and causes dependents to be skipped."""
+    cookie_check = CookieCheck(
+        check_id="cookie_check",
+        name="Test Cookie Check",
+        cookie_name="missing-cookie",
+        success=True,
+        severity=SeverityWeight.NONE,
+        failure_result=CheckResult.INFO,
+        success_message="ok",
+        failure_message="not found",
+    )
+    dependent_check = CookieHttpOnlyCheck(
+        check_id="cookie_httponly_check",
+        depends_on="cookie_check",
+        name="Test Cookie HttpOnly Check",
+        cookie_name="missing-cookie",
+        success=True,
+        severity=SeverityWeight.LOW,
+        success_message="ok",
+        failure_message="fail",
+    )
+
+    cookie_result = cookie_check.run(context_empty, previous_results={})
+    dependent_result = dependent_check.run(context_empty, previous_results={"cookie_check": cookie_result})
+
+    assert cookie_result.result == CheckResult.INFO
+    assert cookie_result.severity_score == SeverityWeight.NONE
+    assert dependent_result.result == CheckResult.SKIPPED
+
+
 def test_cookie_attributes_case_insensitive():
     """Test that cookie attribute names and SameSite values are matched case-insensitively."""
 
