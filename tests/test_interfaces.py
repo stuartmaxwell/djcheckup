@@ -1,5 +1,6 @@
 """Tests for the CLI interface."""
 
+from typing import Self
 from urllib.parse import urlsplit, urlunsplit
 
 import pytest
@@ -126,7 +127,7 @@ def test_cli_insecure_flag(monkeypatch):
             """Just returns an empty SiteCheckResult."""
             return SiteCheckResult(url=url, check_results=[])
 
-        def __enter__(self) -> "MockSiteChecker":
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *args: object) -> None:

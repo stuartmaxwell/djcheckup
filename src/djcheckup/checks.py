@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from http.cookiejar import CookieJar
 from types import TracebackType
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import requests
@@ -424,7 +424,7 @@ class SiteChecker:
             self.client.close()
 
     # Context manager support for automatic cleanup
-    def __enter__(self) -> "SiteChecker":
+    def __enter__(self) -> Self:
         """Context manager entry."""
         return self
 
