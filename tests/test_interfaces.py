@@ -187,10 +187,21 @@ def test_run_checks_command_json(mock_perfect_client):
     assert isinstance(result, str)
 
 
-def test_run_checks_command_unknown_output_format(mock_perfect_client):
-    """Test the run_checks command with mocked HTTP client."""
+def test_run_checks_command_unknown_output_format():
+    """Test that an invalid output_format raises ValueError before making HTTP requests."""
+    called = False
+
+    def fail_if_called(request: PreparedRequest) -> Response:
+        nonlocal called
+        called = True
+        return create_response(request, status_code=200)
+
+    client = create_mock_client(fail_if_called)
+
     with pytest.raises(ValueError):
-        run_checks(url, output_format="unknown", client=mock_perfect_client)  # type: ignore
+        run_checks(url, output_format="unknown", client=client)  # type: ignore
+
+    assert called is False
 
 
 def test_package_version():
