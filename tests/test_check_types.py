@@ -802,6 +802,38 @@ def test_header_contains_check_fail(context):
     assert header_check.check(context) is False
 
 
+def test_header_pattern_check(context):
+    """Test the header check with a regex pattern matching case-insensitively."""
+    header_check = HeaderCheck(
+        check_id="header_pattern_check",
+        name="Test Header Pattern Check",
+        header_name="test-header-name",
+        pattern=r"^TEST-HEADER-\w+$",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is True
+
+
+def test_header_pattern_check_fail(context):
+    """Test the header check where the header value does not match the regex pattern."""
+    header_check = HeaderCheck(
+        check_id="header_pattern_check_fail",
+        name="Test Header Pattern Check",
+        header_name="test-header-name",
+        pattern=r"^other-\d+$",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is False
+
+
 def test_header_check_conflicting_modes():
     """Test that configuring multiple header value matching modes raises ValueError."""
     with pytest.raises(ValueError):
@@ -824,6 +856,19 @@ def test_header_check_conflicting_modes():
             header_name="test-header-name",
             allowed_values=("test-header-value",),
             contains="header",
+            success=True,
+            severity=SeverityWeight.MEDIUM,
+            success_message="Test success message",
+            failure_message="Test failure message",
+        )
+
+    with pytest.raises(ValueError):
+        HeaderCheck(
+            check_id="header_check_conflicting_pattern",
+            name="Test Conflicting Modes",
+            header_name="test-header-name",
+            contains="header",
+            pattern=r"header",
             success=True,
             severity=SeverityWeight.MEDIUM,
             success_message="Test success message",

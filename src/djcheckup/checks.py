@@ -1,5 +1,6 @@
 """Check types."""
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -312,19 +313,20 @@ class HeaderCheck(_BaseCheck):
 
     Checks if a specific header name is present.
     Optionally checks that the header value matches `header_value`, is in `allowed_values`,
-    or contains `contains` (all matched case-insensitively).
+    contains `contains`, or matches regex `pattern` (all matched case-insensitively).
     """
 
     header_name: str
     header_value: str = ""
     allowed_values: tuple[str, ...] = ()
     contains: str = ""
+    pattern: str = ""
 
     def __post_init__(self) -> None:
         """Validate that at most one value-matching mode is configured."""
-        active_modes = sum(bool(mode) for mode in (self.header_value, self.allowed_values, self.contains))
+        active_modes = sum(bool(mode) for mode in (self.header_value, self.allowed_values, self.contains, self.pattern))
         if active_modes > 1:
-            msg = "Only one of 'header_value', 'allowed_values', or 'contains' may be set."
+            msg = "Only one of 'header_value', 'allowed_values', 'contains', or 'pattern' may be set."
             raise ValueError(msg)
 
     def check(self, context: SiteCheckContext) -> bool:
@@ -345,6 +347,9 @@ class HeaderCheck(_BaseCheck):
 
         if self.contains:
             return self.contains.lower() in normalized_value
+
+        if self.pattern:
+            return re.search(self.pattern, normalized_value, re.IGNORECASE) is not None
 
         return True
 

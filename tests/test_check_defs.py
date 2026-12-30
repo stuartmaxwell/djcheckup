@@ -5,8 +5,8 @@ from urllib.parse import urlsplit, urlunsplit
 import pytest
 from requests.models import PreparedRequest, Response
 
-from djcheckup.check_defs import all_checks
-from djcheckup.checks import CheckResult, SiteChecker
+from djcheckup.check_defs import all_checks, hsts_header_check, https_check
+from djcheckup.checks import CheckResult, SiteChecker, create_context
 from tests.http import create_mock_client, create_response
 
 url = "https://example.com"
@@ -31,7 +31,7 @@ def mock_perfect_site(request: PreparedRequest) -> Response:
 
     headers = [
         ("X-Frame-Options", "xxx"),
-        ("Strict-Transport-Security", "xxx"),
+        ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
         ("Set-Cookie", "csrftoken=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
         ("Set-Cookie", "sessionid=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
     ]
@@ -76,3 +76,54 @@ def test_debug_checks_share_cached_404_response():
 
     assert all(check.result == CheckResult.SUCCESS for check in results.check_results)
     assert requested_paths.count("/a/b/c/d/e/f/g/h/i/j/xyz/") == 1
+
+
+@pytest.mark.parametrize(
+    ("header_value", "expected"),
+    [
+        ("max-age=1", True),
+        ("max-age=31536000", True),
+        ('includeSubDomains; MAX-AGE="3600"; preload', True),
+        ("max-age=0", False),
+        ("max-age=0; includeSubDomains", False),
+        ('max-age="0"', False),
+        ("includeSubDomains", False),
+    ],
+)
+def test_hsts_header_check_values(header_value, expected):
+    """Test that hsts_header_check accepts positive max-age values and rejects zero or missing max-age."""
+
+    def handler(request: PreparedRequest) -> Response:
+        return create_response(
+            request,
+            status_code=200,
+            headers={"Strict-Transport-Security": header_value},
+        )
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert hsts_header_check.check(context) is expected
+
+
+def test_hsts_header_check_skipped_when_https_fails():
+    """Test that hsts_header_check is skipped if https_check fails."""
+
+    def http_only_handler(request: PreparedRequest) -> Response:
+        assert isinstance(request.url, str)
+        if urlsplit(request.url).scheme == "https":
+            return create_response(request, status_code=500)
+        return create_response(
+            request,
+            status_code=200,
+            headers={"Strict-Transport-Security": "max-age=31536000"},
+        )
+
+    client = create_mock_client(http_only_handler)
+    checker = SiteChecker(url="http://example.com", client=client)
+    results = checker.run_checks([https_check, hsts_header_check])
+
+    by_id = {result.check_id: result for result in results.check_results}
+    assert by_id["https_check"].result == CheckResult.FAILURE
+    assert by_id["hsts_header_check"].result == CheckResult.SKIPPED

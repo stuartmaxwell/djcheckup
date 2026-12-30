@@ -154,15 +154,21 @@ Reference:
 
 hsts_header_check = HeaderCheck(
     check_id="hsts_header_check",
+    depends_on="https_check",
     name="Is the Strict-Transport-Security (HSTS) header set?",
     header_name="Strict-Transport-Security",
+    pattern=r'(?:^|;\s*)max-age\s*=\s*"?0*[1-9]\d*"?(?:\s*;|$)',
     success=True,
     severity=SeverityWeight.HIGH,
     success_message="Strict-Transport-Security header is set. Your site enforces HTTPS for all visitors.",
     failure_message="""
-Your site does not send the Strict-Transport-Security (HSTS) header. This means browsers may allow users to visit your
-site over HTTP, exposing them to downgrade attacks.
-Set this header in your web server or via Django's `SECURE_HSTS_SECONDS` setting.
+Your site does not send a valid Strict-Transport-Security (HSTS) header with a positive `max-age` (it is either
+missing or disabled with `max-age=0`). This means browsers may allow users to visit your site over HTTP, exposing
+them to downgrade attacks.
+
+Set `SECURE_HSTS_SECONDS` to a positive value in your Django settings (and `SECURE_PROXY_SSL_HEADER` if Django is
+behind a TLS-terminating reverse proxy), or configure the header in your web server. If a reverse proxy or CDN is
+sending `max-age=0`, remove that override so HSTS is not disabled.
 
 Reference:
 - [Django Security Settings](https://docs.djangoproject.com/en/stable/ref/settings/#secure-hsts-seconds)
@@ -325,9 +331,9 @@ all_checks = [
     csrf_secure_check,
     not_found_check,
     debug_check,
-    hsts_header_check,
     http_check,
     https_check,
+    hsts_header_check,
     login_check,
     sessionid_cookie_check,
     sessionid_httponly_check,
