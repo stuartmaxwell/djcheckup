@@ -5,13 +5,39 @@ from typing import Annotated
 import rich
 import typer
 from rich.console import Console
+from rich.markdown import Markdown
+from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.table import Table
 
 from djcheckup.check_defs import all_checks
-from djcheckup.checks import SiteChecker
-from djcheckup.outputs import rich_output, sitecheck_as_json
+from djcheckup.checks import CheckResult, SiteChecker, SiteCheckResult
+from djcheckup.outputs import sitecheck_as_json
 
 app = typer.Typer()
+
+_RESULT_EMOJI: dict[CheckResult, str] = {
+    CheckResult.SUCCESS: "🟢 ",
+    CheckResult.FAILURE: "🔴 ",
+    CheckResult.SKIPPED: "🟡 ",
+}
+
+
+def rich_output(check_results: SiteCheckResult) -> None:
+    """Display results using Rich."""
+    console = Console()
+
+    table = Table(title=f"DJ Checkup Results for {check_results.url}", show_lines=True)
+
+    table.add_column("Check", justify="left")
+    table.add_column("Result", justify="left")
+    table.add_column("Message", justify="left")
+
+    for result in check_results.check_results:
+        display_result = _RESULT_EMOJI[result.result] + result.result.value.capitalize()
+        table.add_row(result.name, display_result, Markdown(result.message))
+
+    console.print(Panel(table))
 
 
 @app.command()
