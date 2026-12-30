@@ -1,11 +1,12 @@
 """Requests test helpers."""
 
 from collections.abc import Callable, Iterable, Mapping
-from http.cookies import SimpleCookie
+from email.message import Message
+from types import SimpleNamespace
 
 import requests
 from requests.adapters import BaseAdapter
-from requests.cookies import RequestsCookieJar, create_cookie
+from requests.cookies import RequestsCookieJar, extract_cookies_to_jar
 from requests.models import PreparedRequest, Response
 from requests.structures import CaseInsensitiveDict
 
@@ -72,35 +73,18 @@ def create_response(
     response.request = request
     assert request.url is not None
     response.url = request.url
-    response.cookies = _cookies_from_headers(header_items)
+    response.cookies = _cookies_from_headers(request, header_items)
     return response
 
 
-def _cookies_from_headers(headers: Iterable[tuple[str, str]]) -> RequestsCookieJar:
+def _cookies_from_headers(request: PreparedRequest, headers: Iterable[tuple[str, str]]) -> RequestsCookieJar:
     jar = RequestsCookieJar()
+    msg = Message()
 
     for name, value in headers:
-        if name.lower() != "set-cookie":
-            continue
+        if name.lower() == "set-cookie":
+            msg.add_header("Set-Cookie", value)
 
-        parsed_cookie = SimpleCookie()
-        parsed_cookie.load(value)
-
-        for morsel in parsed_cookie.values():
-            rest: dict[str, str | None] = {}
-            if morsel["httponly"]:
-                rest["HttpOnly"] = None
-            if morsel["samesite"]:
-                rest["SameSite"] = morsel["samesite"]
-
-            jar.set_cookie(
-                create_cookie(
-                    name=morsel.key,
-                    value=morsel.value,
-                    path=morsel["path"] or "/",
-                    secure=bool(morsel["secure"]),
-                    rest=rest,
-                ),
-            )
-
+    raw_response = SimpleNamespace(_original_response=SimpleNamespace(msg=msg))
+    extract_cookies_to_jar(jar, request, raw_response)
     return jar

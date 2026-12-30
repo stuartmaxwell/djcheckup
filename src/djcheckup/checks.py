@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from http.cookiejar import CookieJar
+from http.cookiejar import Cookie, CookieJar
 from types import TracebackType
 from typing import Any, Literal, Self
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -15,6 +15,27 @@ from djcheckup.protocols import ClientProtocol, ResponseProtocol
 
 HTTP_SUCCESS_MIN = 200
 HTTP_SUCCESS_MAX = 300
+
+
+def _cookie_rest(cookie: Cookie) -> Mapping[str, str | None]:
+    """Return a cookie's non-standard attributes mapping."""
+    rest: Mapping[str, str | None] = cookie._rest  # type: ignore[attr-defined]  # noqa: SLF001
+    return rest
+
+
+def _has_cookie_attr(cookie: Cookie, attr_name: str) -> bool:
+    """Check whether a cookie has a non-standard attribute, case-insensitively."""
+    target = attr_name.lower()
+    return any(key.lower() == target for key in _cookie_rest(cookie))
+
+
+def _get_cookie_attr(cookie: Cookie, attr_name: str) -> str | None:
+    """Return a non-standard cookie attribute value using case-insensitive lookup."""
+    target = attr_name.lower()
+    for key, value in _cookie_rest(cookie).items():
+        if key.lower() == target:
+            return value
+    return None
 
 
 class RequestsClient(requests.Session):
@@ -218,7 +239,7 @@ class CookieHttpOnlyCheck(_BaseCheck):
 
         for cookie in context.cookies:
             if cookie.name == self.cookie_name:
-                return cookie.has_nonstandard_attr("HttpOnly")
+                return _has_cookie_attr(cookie, "HttpOnly")
 
         return False
 
@@ -241,10 +262,15 @@ class CookieSameSiteCheck(_BaseCheck):
 
         for cookie in context.cookies:
             if cookie.name == self.cookie_name:
-                if not self.samesite_value:
-                    return cookie.get_nonstandard_attr("SameSite") in ["Lax", "Strict"]
+                raw_samesite = _get_cookie_attr(cookie, "SameSite")
+                if raw_samesite is None:
+                    return False
 
-                return cookie.get_nonstandard_attr("SameSite") == self.samesite_value
+                samesite = raw_samesite.lower()
+                if not self.samesite_value:
+                    return samesite in {"lax", "strict"}
+
+                return samesite == self.samesite_value.lower()
 
         return False
 
