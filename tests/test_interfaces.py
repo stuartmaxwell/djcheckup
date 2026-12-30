@@ -35,7 +35,7 @@ def mock_perfect_site(request: PreparedRequest) -> Response:
         )
 
     headers = [
-        ("X-Frame-Options", "xxx"),
+        ("X-Frame-Options", "DENY"),
         ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
         ("Set-Cookie", "csrftoken=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
         ("Set-Cookie", "sessionid=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),

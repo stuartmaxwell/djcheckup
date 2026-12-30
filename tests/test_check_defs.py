@@ -5,7 +5,7 @@ from urllib.parse import urlsplit, urlunsplit
 import pytest
 from requests.models import PreparedRequest, Response
 
-from djcheckup.check_defs import all_checks, hsts_header_check, https_check
+from djcheckup.check_defs import all_checks, hsts_header_check, https_check, xframe_header_check
 from djcheckup.checks import CheckResult, SiteChecker, create_context
 from tests.http import create_mock_client, create_response
 
@@ -30,7 +30,7 @@ def mock_perfect_site(request: PreparedRequest) -> Response:
         )
 
     headers = [
-        ("X-Frame-Options", "xxx"),
+        ("X-Frame-Options", "DENY"),
         ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
         ("Set-Cookie", "csrftoken=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
         ("Set-Cookie", "sessionid=xxx; Path=/; HttpOnly; Secure; SameSite=Lax"),
@@ -127,3 +127,26 @@ def test_hsts_header_check_skipped_when_https_fails():
     by_id = {result.check_id: result for result in results.check_results}
     assert by_id["https_check"].result == CheckResult.FAILURE
     assert by_id["hsts_header_check"].result == CheckResult.SKIPPED
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"X-Frame-Options": "DENY"}, True),
+        ({"X-Frame-Options": "SAMEORIGIN"}, True),
+        ({"X-Frame-Options": "sameorigin"}, True),
+        ({"X-Frame-Options": "ALLOWALL"}, False),
+        ({}, False),
+    ],
+)
+def test_xframe_header_check_values(headers, expected):
+    """Test that xframe_header_check accepts DENY or SAMEORIGIN and rejects invalid or missing values."""
+
+    def handler(request: PreparedRequest) -> Response:
+        return create_response(request, status_code=200, headers=headers)
+
+    client = create_mock_client(handler)
+    response = client.get(url)
+    context = create_context(url=url, client=client, response=response)
+
+    assert xframe_header_check.check(context) is expected

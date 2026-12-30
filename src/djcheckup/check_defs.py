@@ -309,12 +309,16 @@ xframe_header_check = HeaderCheck(
     check_id="xframe_header_check",
     name="Is the X-Frame-Options header set?",
     header_name="X-Frame-Options",
+    allowed_values=("DENY", "SAMEORIGIN"),
     success=True,
     severity=SeverityWeight.HIGH,
-    success_message="X-Frame-Options header is set. Your site is protected against clickjacking attacks.",
+    success_message=(
+        "X-Frame-Options header is set to DENY or SAMEORIGIN. Your site is protected against clickjacking attacks."
+    ),
     failure_message="""
-Your site does not send the X-Frame-Options header. This allows your site to be embedded in iframes,
-making it vulnerable to clickjacking. Set this header in your web server or via Django's `XFrameOptionsMiddleware`.
+Your site does not send a valid `X-Frame-Options` header (`DENY` or `SAMEORIGIN`). This allows your site to be
+embedded in iframes, making it vulnerable to clickjacking. Set this header in your web server or via Django's
+`XFrameOptionsMiddleware` (`X_FRAME_OPTIONS = 'DENY'` or `'SAMEORIGIN'`).
 
 Reference:
 - [Django Clickjacking Protection](https://docs.djangoproject.com/en/stable/ref/clickjacking/)
