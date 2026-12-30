@@ -301,22 +301,42 @@ class HeaderCheck(_BaseCheck):
     """A header check.
 
     Checks if a specific header name is present.
-    If the header value is provided, also checks if it matches the actual value.
+    Optionally checks that the header value matches `header_value`, is in `allowed_values`,
+    or contains `contains` (all matched case-insensitively).
     """
 
     header_name: str
     header_value: str = ""
+    allowed_values: tuple[str, ...] = ()
+    contains: str = ""
+
+    def __post_init__(self) -> None:
+        """Validate that at most one value-matching mode is configured."""
+        active_modes = sum(bool(mode) for mode in (self.header_value, self.allowed_values, self.contains))
+        if active_modes > 1:
+            msg = "Only one of 'header_value', 'allowed_values', or 'contains' may be set."
+            raise ValueError(msg)
 
     def check(self, context: SiteCheckContext) -> bool:
-        """Check if a specific header is present and optionally if it matches a given value."""
+        """Check if a specific header is present and satisfies any configured value match."""
         # Normalize header names to lowercase for case-insensitive comparison
         headers = {k.lower(): v for k, v in context.headers.items()}
         actual_value = headers.get(self.header_name.lower())
         if actual_value is None:
             return False
 
-        # Compare header values case-insensitively if header_value is provided
-        return not (self.header_value and actual_value.lower() != self.header_value.lower())
+        normalized_value = actual_value.strip().lower()
+
+        if self.header_value:
+            return normalized_value == self.header_value.strip().lower()
+
+        if self.allowed_values:
+            return normalized_value in {value.strip().lower() for value in self.allowed_values}
+
+        if self.contains:
+            return self.contains.lower() in normalized_value
+
+        return True
 
 
 @dataclass

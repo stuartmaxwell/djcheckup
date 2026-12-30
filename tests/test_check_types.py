@@ -736,6 +736,99 @@ def test_header_value_check_missing_header(context):
     assert header_value_check_missing_header.check(context) is False
 
 
+def test_header_allowed_values_check(context):
+    """Test the header check with allowed_values matching case-insensitively."""
+    header_check = HeaderCheck(
+        check_id="header_allowed_values_check",
+        name="Test Header Allowed Values Check",
+        header_name="test-header-name",
+        allowed_values=("OTHER-VALUE", "TEST-HEADER-VALUE"),
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is True
+
+
+def test_header_allowed_values_check_fail(context):
+    """Test the header check where the header value is not in allowed_values."""
+    header_check = HeaderCheck(
+        check_id="header_allowed_values_check_fail",
+        name="Test Header Allowed Values Check",
+        header_name="test-header-name",
+        allowed_values=("value-a", "value-b"),
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is False
+
+
+def test_header_contains_check(context):
+    """Test the header check with contains matching case-insensitively."""
+    header_check = HeaderCheck(
+        check_id="header_contains_check",
+        name="Test Header Contains Check",
+        header_name="test-header-name",
+        contains="HEADER-VAL",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is True
+
+
+def test_header_contains_check_fail(context):
+    """Test the header check where the header value does not contain the substring."""
+    header_check = HeaderCheck(
+        check_id="header_contains_check_fail",
+        name="Test Header Contains Check",
+        header_name="test-header-name",
+        contains="not-present",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert header_check.check(context) is False
+
+
+def test_header_check_conflicting_modes():
+    """Test that configuring multiple header value matching modes raises ValueError."""
+    with pytest.raises(ValueError):
+        HeaderCheck(
+            check_id="header_check_conflicting",
+            name="Test Conflicting Modes",
+            header_name="test-header-name",
+            header_value="test-header-value",
+            allowed_values=("test-header-value",),
+            success=True,
+            severity=SeverityWeight.MEDIUM,
+            success_message="Test success message",
+            failure_message="Test failure message",
+        )
+
+    with pytest.raises(ValueError):
+        HeaderCheck(
+            check_id="header_check_conflicting_contains",
+            name="Test Conflicting Modes",
+            header_name="test-header-name",
+            allowed_values=("test-header-value",),
+            contains="header",
+            success=True,
+            severity=SeverityWeight.MEDIUM,
+            success_message="Test success message",
+            failure_message="Test failure message",
+        )
+
+
 def test_path_check(context):
     """Test the path check where the response is 200."""
     path_check = PathCheck(
