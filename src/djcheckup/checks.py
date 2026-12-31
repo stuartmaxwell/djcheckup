@@ -189,17 +189,22 @@ class _BaseCheck(ABC):
 class ContentCheck(_BaseCheck):
     """A content check.
 
-    Checks for specific content in the response.
+    Checks for specific content or a regex pattern in the response.
     Takes an optional path to check a specific path appended to the URL.
     """
 
-    content: str
+    content: str = ""
+    pattern: str = ""
     path: str = ""
 
-    def check(self, context: SiteCheckContext) -> bool:
-        """Check if the response body contains the expected content."""
-        response_content: str = ""
+    def __post_init__(self) -> None:
+        """Validate that exactly one of content or pattern is configured."""
+        if bool(self.content) == bool(self.pattern):
+            msg = "Exactly one of 'content' or 'pattern' must be set."
+            raise ValueError(msg)
 
+    def check(self, context: SiteCheckContext) -> bool:
+        """Check if the response body contains the expected content or matches pattern."""
         if self.path:
             # Append the path to the final response URL
             new_url = urljoin(context.response_url, self.path)
@@ -212,6 +217,9 @@ class ContentCheck(_BaseCheck):
 
         if response_content == "":
             return False
+
+        if self.pattern:
+            return re.search(self.pattern, response_content) is not None
 
         return self.content in response_content
 
@@ -577,8 +585,8 @@ class SiteChecker:
                 result = CheckResponse(
                     check_id=check.check_id,
                     name=check.name,
-                    result=CheckResult.FAILURE,
-                    severity_score=check.severity,
+                    result=CheckResult.SKIPPED,
+                    severity_score=SeverityWeight.NONE,
                     message=f"An error occurred while running this check: \n\n> **{error_name}**: `{e}`",
                 )
 

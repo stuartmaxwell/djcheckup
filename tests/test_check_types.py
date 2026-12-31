@@ -202,6 +202,61 @@ def test_content_check_path_fail(context):
     assert content_check_path_fail.check(context) is False
 
 
+def test_content_check_pattern(context):
+    """Test the content check with a regex pattern matching case-sensitively."""
+    content_check = ContentCheck(
+        check_id="content_check_pattern",
+        name="Test Content Pattern Check",
+        pattern=r"Test response \w+\.",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert content_check.check(context) is True
+
+
+def test_content_check_pattern_fail(context):
+    """Test that ContentCheck pattern matching is case-sensitive and returns False on mismatch."""
+    content_check = ContentCheck(
+        check_id="content_check_pattern_fail",
+        name="Test Content Pattern Check",
+        pattern=r"TEST RESPONSE",
+        success=True,
+        severity=SeverityWeight.MEDIUM,
+        success_message="Test success message",
+        failure_message="Test failure message",
+    )
+
+    assert content_check.check(context) is False
+
+
+def test_content_check_validation():
+    """Test that ContentCheck requires exactly one of content or pattern."""
+    with pytest.raises(ValueError):
+        ContentCheck(
+            check_id="content_check_neither",
+            name="Test Neither",
+            success=True,
+            severity=SeverityWeight.MEDIUM,
+            success_message="ok",
+            failure_message="fail",
+        )
+
+    with pytest.raises(ValueError):
+        ContentCheck(
+            check_id="content_check_both",
+            name="Test Both",
+            content="abc",
+            pattern=r"abc",
+            success=True,
+            severity=SeverityWeight.MEDIUM,
+            success_message="ok",
+            failure_message="fail",
+        )
+
+
 def test_cookie_check(context):
     """Test the cookie check where the cookie exists."""
     cookie_check = CookieCheck(

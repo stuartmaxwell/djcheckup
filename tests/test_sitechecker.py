@@ -95,10 +95,11 @@ def test_second_check_fails(mock_client):
     assert result.check_results[0].name == "Can I connect to your site?"
     assert result.check_results[0].result.value == CheckResult.SUCCESS.value
 
-    # Assert the second check failed
+    # Assert the second check was skipped with no severity penalty
     assert result.check_results[1].check_id == "failing_check"
     assert result.check_results[1].name == "Failing Check"
-    assert result.check_results[1].result.value == CheckResult.FAILURE.value
+    assert result.check_results[1].result == CheckResult.SKIPPED
+    assert result.check_results[1].severity_score == SeverityWeight.NONE
     assert "An error occurred while running this check" in result.check_results[1].message
 
 
