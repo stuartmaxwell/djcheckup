@@ -188,7 +188,7 @@ def test_path_checks_skipped_on_soft_404():
     by_id = {result.check_id: result for result in results.check_results}
     assert by_id["not_found_check"].result == CheckResult.FAILURE
     assert by_id["admin_check"].result == CheckResult.SKIPPED
-    assert by_id["env_exposure_check"].result == CheckResult.SKIPPED
+    assert by_id["env_exposure_check"].result == CheckResult.SUCCESS
     assert by_id["git_exposure_check"].result == CheckResult.SUCCESS
     assert by_id["login_check"].result == CheckResult.SKIPPED
     assert by_id["debug_check"].result == CheckResult.SKIPPED
@@ -349,30 +349,30 @@ def test_dev_server_check(headers, expected_result):
 
 
 @pytest.mark.parametrize(
-    ("status_code", "expected_result"),
+    ("status_code", "content", "expected_result"),
     [
-        (404, CheckResult.SUCCESS),
-        (403, CheckResult.SUCCESS),
-        (200, CheckResult.FAILURE),
+        (404, "Not found", CheckResult.SUCCESS),
+        (200, "", CheckResult.SUCCESS),
+        (200, '<!DOCTYPE html><html><body><a href="/">Home</a></body></html>', CheckResult.SUCCESS),
+        (200, "  SECRET_KEY=indented-in-code\n", CheckResult.SUCCESS),
+        (200, "SECRET_KEY=unsafe\nDEBUG=False\n", CheckResult.FAILURE),
+        (200, "# comment\nexport DATABASE_URL=postgres://user:pass@localhost/db\n", CheckResult.FAILURE),
     ],
 )
-def test_env_exposure_check(status_code, expected_result):
-    """Test that env_exposure_check fails when /.env returns a 2xx response."""
+def test_env_exposure_check(status_code, content, expected_result):
+    """Test that env_exposure_check fails only when /.env contains env var assignments."""
 
     def handler(request: PreparedRequest) -> Response:
         assert isinstance(request.url, str)
         if urlsplit(request.url).path == "/.env":
-            return create_response(request, status_code=status_code, content="SECRET_KEY=unsafe")
+            return create_response(request, status_code=status_code, content=content)
         return create_response(request, status_code=200, content="Home")
 
     client = create_mock_client(handler)
     response = client.get(url)
     context = create_context(url=url, client=client, response=response)
-    previous_results = {
-        "not_found_check": SiteChecker(url=url, client=client).run_first_check(),
-    }
 
-    assert env_exposure_check.run(context, previous_results=previous_results).result == expected_result
+    assert env_exposure_check.run(context, previous_results={}).result == expected_result
 
 
 @pytest.mark.parametrize(
@@ -380,11 +380,14 @@ def test_env_exposure_check(status_code, expected_result):
     [
         (404, "Not found", CheckResult.SUCCESS),
         (200, "<html>Soft 404</html>", CheckResult.SUCCESS),
+        (200, "<html><script>const x = { ref: null };</script></html>", CheckResult.SUCCESS),
+        (200, '<html><a href="refs/heads/main">ref: refs/heads/main</a></html>', CheckResult.SUCCESS),
         (200, "ref: refs/heads/main\n", CheckResult.FAILURE),
+        (200, "ref: refs/heads/master\r\n", CheckResult.FAILURE),
     ],
 )
 def test_git_exposure_check(status_code, content, expected_result):
-    """Test that git_exposure_check fails only when /.git/HEAD contains a git ref."""
+    """Test that git_exposure_check fails only when /.git/HEAD is a git symbolic ref."""
 
     def handler(request: PreparedRequest) -> Response:
         assert isinstance(request.url, str)

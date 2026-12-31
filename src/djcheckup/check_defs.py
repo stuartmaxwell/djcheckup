@@ -258,11 +258,11 @@ Reference:
 )
 
 
-env_exposure_check = PathCheck(
+env_exposure_check = ContentCheck(
     check_id="env_exposure_check",
-    depends_on="not_found_check",
     name="Is the .env file exposed?",
     path="/.env",
+    pattern=r"(?m)^(?:export\s+)?[A-Z][A-Z0-9_]{2,}=\S",
     success=False,
     severity=SeverityWeight.CRITICAL,
     success_message="No publicly accessible .env file was detected at the site root.",
@@ -285,7 +285,7 @@ git_exposure_check = ContentCheck(
     check_id="git_exposure_check",
     name="Is the .git directory exposed?",
     path="/.git/HEAD",
-    content="ref: ",
+    pattern=r"\Aref: refs/\S+\s*\Z",
     success=False,
     severity=SeverityWeight.CRITICAL,
     success_message="No publicly accessible .git directory was detected at the site root.",
